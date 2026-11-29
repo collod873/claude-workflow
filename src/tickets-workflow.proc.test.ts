@@ -684,4 +684,9 @@ describe("a ticket builder, and only a ticket builder, gets design-kit beside an
       expect(holds(when ?? "", { inputs: { "design-kit": "false" }, repository: "Mezzanine" })).toBe(false);
     }
   });
+
+  it("keeps every step's whole shell line, quotes balanced, where YAML cut tickets.yml's session-failure ping at ' #$ISSUE' and workout-tracker#874 died with no word to the owner", () => {
+    const cut = readdirSync(WORKFLOWS).flatMap((file) => Object.entries(workflowJobs(file)).flatMap(([job, { steps = [] }]) => steps.flatMap(({ run }) => ((run ?? "").replaceAll(/\\"/g, "").split('"').length % 2 === 0 ? [`${file} ${job}: ${run}`] : []))));
+    expect(cut).toEqual([]);
+  });
 });
