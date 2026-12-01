@@ -105,6 +105,14 @@ describe("bin/runner moves a private repo's jobs between this PC and GitHub's ru
     expect(env.filter((line) => line.startsWith("CHECK_SLOTS")), "a runner's checks wait in the machine's one check line beside the owner's").toEqual([]);
   });
 
+  it("lets ghrunner linger and points each PC runner's jobs at its user manager, so a job's systemd-run --user scope can cap a browser's memory", () => {
+    const { run, sudo, placed } = switching();
+
+    expect(run("pc").status).toBe(0);
+    expect(sudo()).toContain("bash -c [ -e /var/lib/systemd/linger/ghrunner ] || loginctl enable-linger ghrunner");
+    expect(placed(`/home/ghrunner/runners/collod873-Lumaria/${HOST}-1/.env`).split("\n")).toContain("XDG_RUNTIME_DIR=/run/user/1001");
+  });
+
   it("gives each PC runner its own temp folder short enough that a socket a job opens under it fits Linux's 107 characters, however long the repo's name", () => {
     const { run, placed } = switching({ userExists: false });
     run("pc");

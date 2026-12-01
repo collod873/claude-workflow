@@ -98,13 +98,15 @@ function onRepo(repo: string) {
   return { runners, pcRunners, current, isPrivate };
 }
 
-function provisionUser(): void {
+function provisionUser(): string {
   try {
     run("id", [USER]);
   } catch (error) {
     if (!(error instanceof Refused)) throw error;
     asRoot(`useradd --create-home --shell /bin/bash --groups docker ${USER}`);
   }
+  asRoot(`[ -e /var/lib/systemd/linger/${USER} ] || loginctl enable-linger ${USER}`);
+  return `/run/user/${run("id", ["-u", USER]).trim()}`;
 }
 
 function provisionNode(): void {
@@ -187,14 +189,14 @@ function takesOneJob(repo: string, name: string): boolean {
   }
 }
 
-function settle(repo: string, name: string, busy: boolean): "started" | "running" | "at-job-end" | "mid-job" {
+function settle(repo: string, name: string, busy: boolean, userManager: string): "started" | "running" | "at-job-end" | "mid-job" {
   const dir = dirOf(repo, name);
   const dropIns = `${UNITS}/${unitOf(repo, name)}.d`;
   const temp = tempOf(repo, name);
   asRunnerUser(`mkdir -p ${dir}/home ${temp} ${dir}/toolcache`);
   asRoot(`mkdir -p ${dropIns}`);
   const clear = `${dir}/clear.sh`;
-  const env = [`HOME=${dir}/home`, `TMPDIR=${temp}`, `RUNNER_TOOL_CACHE=${dir}/toolcache`, `AGENT_TOOLSDIRECTORY=${dir}/toolcache`, `pnpm_config_store_dir=${dir}/toolcache/pnpm-store`, `pnpm_config_cache_dir=${dir}/toolcache/pnpm-cache`, `COREPACK_HOME=${dir}/toolcache/corepack`, `npm_config_cache=${dir}/toolcache/npm`, `ACTIONS_RUNNER_HOOK_JOB_STARTED=${clear}`, `ACTIONS_RUNNER_HOOK_JOB_COMPLETED=${clear}`, "PIPELINE_JOB_OOMSCOREADJ=0", "LANG=C.UTF-8", ""].join("\n");
+  const env = [`HOME=${dir}/home`, `TMPDIR=${temp}`, `RUNNER_TOOL_CACHE=${dir}/toolcache`, `AGENT_TOOLSDIRECTORY=${dir}/toolcache`, `pnpm_config_store_dir=${dir}/toolcache/pnpm-store`, `pnpm_config_cache_dir=${dir}/toolcache/pnpm-cache`, `COREPACK_HOME=${dir}/toolcache/corepack`, `npm_config_cache=${dir}/toolcache/npm`, `ACTIONS_RUNNER_HOOK_JOB_STARTED=${clear}`, `ACTIONS_RUNNER_HOOK_JOB_COMPLETED=${clear}`, "PIPELINE_JOB_OOMSCOREADJ=0", `XDG_RUNTIME_DIR=${userManager}`, "LANG=C.UTF-8", ""].join("\n");
   const files = [
     staged({ as: asRunnerUser, path: clear, text: clearing(repo, name, unitOf(repo, name)), mode: "755" }),
     staged({ as: asRunnerUser, path: `${dir}/.env`, text: env, mode: "644" }),
@@ -290,7 +292,7 @@ function toPc(repo: string, asked: number | undefined): string {
   const reconciler = all.find(({ name }) => name === reconcilerName);
   const repairer = repairerName();
   const extra = all.filter(({ name }) => name.startsWith(`${host}-`) && !names.includes(name) && name !== reconcilerName && name !== repairer);
-  provisionUser();
+  const userManager = provisionUser();
   provisionNode();
   provisionGh();
   provisionUv();
@@ -298,8 +300,8 @@ function toPc(repo: string, asked: number | undefined): string {
   provisionEarlyoom();
   for (const name of missing) install(repo, name, LABEL);
   if (reconciler === undefined || !hasUnit(repo, reconcilerName)) install(repo, reconcilerName, RECONCILE_LABEL);
-  const settled = names.map((name) => ({ name, as: settle(repo, name, registered.get(name) === true && running(repo, name)) }));
-  settle(repo, reconcilerName, reconciler?.busy === true && running(repo, reconcilerName));
+  const settled = names.map((name) => ({ name, as: settle(repo, name, registered.get(name) === true && running(repo, name), userManager) }));
+  settle(repo, reconcilerName, reconciler?.busy === true && running(repo, reconcilerName), userManager);
   settleRepairer(repo, repairer, all.find(({ name }) => name === repairer));
   const named = (as: string) => settled.filter((runner) => runner.as === as).map(({ name }) => name);
   const atJobEnd = named("at-job-end");
