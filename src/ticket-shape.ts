@@ -42,7 +42,7 @@ export const BUILD_SHAPE = [
   "In an enrolled repo a build starts the moment it is filed, so a question still open makes it an idea or a look-into.",
   "One that needs another issue closed first, in any repo, names each blocker with --blocked-by at filing, so it is filed waiting and builds once every blocker closes; linked after filing, it may already have started.",
 ].join(" ");
-export const BUG_SHAPE = `a fault still standing; its ## ${NAMED.why} quotes the evidence, such as a log line, a failing test or error text. Adds ## ${NAMED.doneWhen}: what working looks like, ${MACHINE_RUNS}. In an enrolled repo it builds the moment it is filed.`;
+export const BUG_SHAPE = `a fault still standing; its ## ${NAMED.why} quotes the evidence, such as a log line, a failing test or error text. Adds ## ${NAMED.doneWhen}: what working looks like, ${MACHINE_RUNS}. A fault that shows only at random or under load is proven fixed by a test that forces it on demand, never by a count of green reruns. In an enrolled repo it builds the moment it is filed.`;
 export const IDEA_SHAPE = "something Collin floated, kept for him to decide.";
 export const LOOK_INTO_SHAPE = "a question Collin wants answered before deciding; a research agent answers it.";
 export const OWNER_SHAPE = `a step that needs Collin's own login, money or identity, filed once no tool here can do it, since each one waits on him; never a hand test or a look after deploy. Its ## ${NAMED.why} says what to do, where, and what waits on it.`;
