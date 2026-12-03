@@ -3,7 +3,7 @@ name: Runner watch
 "on":
   schedule:
     - cron: "*/15 * * * *"
-    - cron: "17 6 * * *"
+    - cron: "17 6 * * 1"
   workflow_dispatch:
     inputs:
       minutes:
@@ -39,7 +39,7 @@ jobs:
         shell: bash
         run: bin/runner-watch flip | tee -a "$GITHUB_STEP_SUMMARY"
 
-      - if: github.event.schedule == '17 6 * * *' || (github.event_name == 'workflow_dispatch' && github.event.inputs.minutes != 'false')
+      - if: github.event.schedule == '17 6 * * 1' || (github.event_name == 'workflow_dispatch' && github.event.inputs.minutes != 'false')
         env:
           GH_TOKEN: ${{ steps.app.outputs.token }}
           BILLING_TOKEN: ${{ secrets.BILLING_PAT }}

@@ -5,7 +5,7 @@ import { declarePart } from "./part-files.ts";
 
 type WatchedRepo = { name: string; private?: boolean; runners?: { status: string; labels: string[] }[]; variable?: string };
 
-export function watching(repos: WatchedRepo[], billing: object[] = [], runs: Record<string, ({ jobs: object[] } & Record<string, unknown>)[]> = {}, { scheduled = false, dispatched = [] as { created_at: string; display_title: string }[] } = {}) {
+export function watching(repos: WatchedRepo[], billing: Record<string, object[]> = {}, runs: Record<string, ({ jobs: object[]; created?: string } & Record<string, unknown>)[]> = {}, { scheduled = false, dispatched = [] as { created_at: string; display_title: string }[] } = {}) {
   const root = scratch("runner-watch-");
   const at = (name: string) => join(root, name);
   writeFileSync(at("dispatched.json"), JSON.stringify({ workflow_runs: dispatched }));
@@ -22,14 +22,22 @@ export function watching(repos: WatchedRepo[], billing: object[] = [], runs: Rec
     );
   }
   for (const [repo, list] of Object.entries(runs)) {
-    const pages = at(`runs-${repo.replace("/", "-")}`);
-    const listed = list.map(({ jobs: _jobs, ...run }, id) => ({ id, ...run }));
-    writeFileSync(pages, JSON.stringify(Array.from({ length: Math.ceil(listed.length / 100) }, (_, page) => ({ workflow_runs: listed.slice(page * 100, page * 100 + 100) }))));
-    lines.push(`  "api --paginate --slurp repos/${repo}/actions/runs?created=2026-10-29&per_page=100") cat "${pages}" ;;`);
+    const listed = list.map(({ jobs: _jobs, created = "2026-10-29", ...run }, id) => ({ id, created, ...run }));
+    for (const created of new Set(listed.map((run) => run.created))) {
+      const pages = at(`runs-${repo.replace("/", "-")}-${created}`);
+      const onDay = listed.filter((run) => run.created === created);
+      writeFileSync(pages, JSON.stringify(Array.from({ length: Math.ceil(onDay.length / 100) }, (_, page) => ({ workflow_runs: onDay.slice(page * 100, page * 100 + 100) }))));
+      lines.push(`  "api --paginate --slurp repos/${repo}/actions/runs?created=${created}&per_page=100") cat "${pages}" ;;`);
+    }
     list.forEach((run, id) => lines.push(`  "api repos/${repo}/actions/runs/${id}/jobs?per_page=100") printf '%s' '${JSON.stringify({ jobs: run.jobs })}' ;;`));
   }
+  for (const [day, items] of Object.entries(billing)) {
+    const [year, month, date] = day.split("-").map(Number);
+    lines.push(`  "api users/collod873/settings/billing/usage?year=${year}&month=${month}&day=${date}") [[ $BILLING_TOKEN_SEEN == pat ]] && printf '%s' '${JSON.stringify({ usageItems: items })}' ;;`);
+  }
   lines.push(
-    `  "api users/collod873/settings/billing/usage?year=2026&month=10&day=29") [[ $BILLING_TOKEN_SEEN == pat ]] && printf '%s' '${JSON.stringify({ usageItems: billing })}' ;;`,
+    `  "api users/collod873/settings/billing/usage?"*) [[ $BILLING_TOKEN_SEEN == pat ]] && printf '%s' '{"usageItems":[]}' ;;`,
+    `  "api --paginate --slurp repos/"*"/actions/runs?created="*) printf '%s' '[{"workflow_runs":[]}]' ;;`,
     `  "issue create"*) printf '%s\\n' "$@" >"${at("issue")}" ;;`,
     "  *) printf 'unexpected gh %s\\n' \"$*\" >&2; exit 1 ;;",
     "esac",
@@ -61,7 +69,12 @@ declarePart({
   },
   scenarios: [
     { label: "flipping a repo whose PC runners went offline", run: () => watching([{ name: "collod873/chess", runners: [{ status: "offline", labels: ["pc"] }], variable: "pc" }]).run("flip") },
-    { label: "with GitHub refusing the billing usage", run: () => watching([{ name: "collod873/chess" }]).run("minutes", "collod873", "2026-10-28") },
+    { label: "with GitHub refusing the billing usage", run: () => {
+        const watch = watching([{ name: "collod873/chess" }]);
+        watch.fails("api users/collod873/settings/billing/usage?year=2026&month=10&day=28", "HTTP 403: Resource not accessible by personal access token", 9);
+        return watch.run("minutes", "collod873", "2026-10-28");
+      },
+    },
   ],
 });
 
