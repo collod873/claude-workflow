@@ -7,6 +7,8 @@ import { LABEL as PC, RECONCILE_LABEL, VARIABLE } from "./runner.ts";
 
 const GITHUB_HOSTED = "ubuntu-latest";
 const MINUTE = 60_000;
+const DAY = 24 * 60 * MINUTE;
+const WEEK_DAYS = 7;
 const JOB_LISTS_AT_ONCE = 16;
 
 type Runner = { status: string; labels: { name: string }[] };
@@ -100,7 +102,12 @@ async function hostedMinutesByWorkflow(repo: string, day: string): Promise<Map<s
   return minutes;
 }
 
-async function minutes(owner: string, day: string): Promise<void> {
+function weekEndingOn(lastDay: string): string[] {
+  const last = Date.parse(`${lastDay}T00:00:00Z`);
+  return Array.from({ length: WEEK_DAYS }, (_, back) => new Date(last - (WEEK_DAYS - 1 - back) * DAY).toISOString().slice(0, 10));
+}
+
+function billedMinutesByRepo(owner: string, day: string): Map<string, number> {
   const [year, month, date] = day.split("-").map(Number);
   const usage = (JSON.parse(gh(["api", `users/${owner}/settings/billing/usage?year=${year}&month=${month}&day=${date}`], process.env.BILLING_TOKEN)) as { usageItems: UsageItem[] }).usageItems;
   const byRepo = new Map<string, number>();
@@ -109,21 +116,35 @@ async function minutes(owner: string, day: string): Promise<void> {
     const repo = repositoryName.includes("/") ? repositoryName : `${owner}/${repositoryName}`;
     byRepo.set(repo, (byRepo.get(repo) ?? 0) + quantity);
   }
+  return byRepo;
+}
+
+function addInto(total: Map<string, number>, part: Map<string, number>): void {
+  for (const [key, value] of part) total.set(key, (total.get(key) ?? 0) + value);
+}
+
+async function minutes(owner: string, lastDay: string): Promise<void> {
+  const days = weekEndingOn(lastDay);
+  const byRepo = new Map<string, number>();
+  for (const day of days) addInto(byRepo, billedMinutesByRepo(owner, day));
   const sections: string[] = [];
   for (const [repo, total] of byRepo) {
     if (gh(["api", `repos/${repo}`, "--jq", ".private"]).trim() !== "true") continue;
-    sections.push([`- ${repo}: ${total} minutes`, ...[...(await hostedMinutesByWorkflow(repo, day))].map(([workflow, spent]) => `  - ${workflow}: ${spent} minutes`)].join("\n"));
+    const byWorkflow = new Map<string, number>();
+    for (const day of days) addInto(byWorkflow, await hostedMinutesByWorkflow(repo, day));
+    sections.push([`- ${repo}: ${total} minutes`, ...[...byWorkflow].map(([workflow, spent]) => `  - ${workflow}: ${spent} minutes`)].join("\n"));
   }
   if (sections.length === 0) return;
-  const body = [`Private repos ran on GitHub-hosted runners on ${day}, which spends paid minutes. Each line is the billed total, then each workflow's GitHub-hosted job minutes.`, "", ...sections, ""].join("\n");
-  gh(["issue", "create", "--title", `GitHub-hosted minutes on ${day}`, "--assignee", owner, "--body", body]);
+  const week = `from ${days[0]} to ${lastDay}`;
+  const body = [`Private repos ran on GitHub-hosted runners ${week}, which counts against the plan's included minutes and is paid past them. Each line is the week's billed total, then each workflow's GitHub-hosted job minutes.`, "", ...sections, ""].join("\n");
+  gh(["issue", "create", "--title", `GitHub-hosted minutes ${week}`, "--assignee", owner, "--body", body]);
 }
 
 if (import.meta.main) {
   const [mode, owner, day] = process.argv.slice(2);
   const asked = mode === "flip" ? () => Promise.resolve(flip()) : mode === "minutes" && owner !== undefined && day !== undefined && /^\d{4}-\d\d-\d\d$/.test(day) ? () => minutes(owner, day) : undefined;
   if (asked === undefined) {
-    console.error("runner-watch: usage: runner-watch flip | runner-watch minutes <owner> <yyyy-mm-dd>");
+    console.error("runner-watch: usage: runner-watch flip | runner-watch minutes <owner> <last-day-yyyy-mm-dd>");
     process.exit(2);
   }
   try {
