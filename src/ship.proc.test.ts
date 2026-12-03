@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { FULL_CHECK_PASSED, RED_TEST_LINE, servingProduction, shipping } from "./ship.part.ts";
+import { FULL_CHECK_PASSED, RED_TEST_LINE, failedCheckLog, servingProduction, shipping } from "./ship.part.ts";
 
 async function shippingApp() {
   const app = shipping();
@@ -59,6 +59,68 @@ describe("bin/ship moves production by pushing a commit that passed the full che
     expect(created).toContain("older");
     expect(created).toContain("tip");
     expect(created).toContain("@owner-login");
+  });
+
+  it("names a red build step that ran no tests, with its last lines, and never says its log names none", async () => {
+    const { land, ship, issues, fullCheckLogIs } = await shippingApp();
+    land("tip", null);
+    const routes = Array.from({ length: 60 }, (_, at) => `├ ƒ /route-${at}`);
+    fullCheckLogIs(failedCheckLog({ step: "build", lines: [...routes, "Type error: Property 'total' does not exist on type 'Invoice'.", "[ELIFECYCLE] Command failed with exit code 1."] }));
+
+    expect((await ship("--daily")).status).toBe(1);
+
+    const created = issues().find(([command]) => command === "create")?.join(" ") ?? "";
+    expect(created).toContain("--- build red after 12.5s: pnpm run build");
+    expect(created).toContain("Type error: Property 'total' does not exist on type 'Invoice'.");
+    expect(created).toContain("/route-59");
+    expect(created).not.toContain("/route-0\n");
+    expect(created).not.toContain("names none");
+    expect(created).not.toContain("Failing tests");
+  });
+
+  it("names a red test step with its last lines and lists its failing tests", async () => {
+    const { land, ship, issues } = await shippingApp();
+    land("tip", null);
+
+    expect((await ship("--daily")).status).toBe(1);
+
+    const created = issues().find(([command]) => command === "create")?.join(" ") ?? "";
+    expect(created).toContain("--- integration red after 12.5s: pnpm run integration");
+    expect(created).toContain(`Failing tests:\n${RED_TEST_LINE}`);
+    expect(created).toContain("[ELIFECYCLE] Command failed with exit code 1.");
+  });
+
+  it("names both red steps of one check, each followed by its own last lines", async () => {
+    const { land, ship, issues, fullCheckLogIs } = await shippingApp();
+    land("tip", null);
+    fullCheckLogIs(failedCheckLog(
+      { step: "vulns", lines: ["next  <15.5.7  high  Server Actions DoS  GHSA-7m27-7ghc-44w9"] },
+      { step: "lint", lines: ["src/app/page.tsx:12:5  error  'unused' is defined but never used"] },
+    ));
+
+    expect((await ship("--daily")).status).toBe(1);
+
+    const created = issues().find(([command]) => command === "create")?.join(" ") ?? "";
+    const vulns = created.indexOf("--- vulns red");
+    const lint = created.indexOf("--- lint red");
+    expect(created).toContain("Red steps: vulns, lint");
+    expect(created.indexOf("GHSA-7m27-7ghc-44w9")).toBeGreaterThan(vulns);
+    expect(created.indexOf("GHSA-7m27-7ghc-44w9")).toBeLessThan(lint);
+    expect(created.indexOf("'unused' is defined but never used")).toBeGreaterThan(lint);
+  });
+
+  it("keeps an issue naming ten red steps of long lines under GitHub's 65,536-character body limit", async () => {
+    const { land, ship, issues, fullCheckLogIs } = await shippingApp();
+    land("tip", null);
+    const steps = Array.from({ length: 10 }, (_, at) => ({ step: `step${at}`, lines: Array.from({ length: 40 }, () => "x".repeat(300)) }));
+    fullCheckLogIs(failedCheckLog(...steps));
+
+    expect((await ship("--daily")).status).toBe(1);
+
+    const created = issues().find(([command]) => command === "create") ?? [];
+    expect(created.at(-2)).toBe("--body");
+    expect(created.at(-1)).toContain("--- step9 red");
+    expect(created.at(-1)?.length).toBeLessThan(65_536);
   });
 
   it("comments on the open held-ship issue instead of filing another", async () => {
