@@ -14,6 +14,18 @@ interface ShipRun {
 export const FULL_CHECK_PASSED: ShipRun[] = [{ event: "workflow_dispatch", conclusion: "success" }];
 export const RED_TEST_LINE = "FAIL src/features/accounting/ledger.integration.test.ts > posts a balanced entry";
 
+interface RedStepRun {
+  step: string;
+  lines: string[];
+}
+
+export function failedCheckLog(...reds: RedStepRun[]): string {
+  const sections = reds.flatMap(({ step, lines }) => [`--- ${step} red after 12.5s: pnpm run ${step}`, ...lines, ""]);
+  const table = [...reds.map(({ step }) => `  ${step.padEnd(12)}  red      12.5s`), `  ${"typecheck".padEnd(12)}  covered  (17.0s on DESKTOP, 4m ago)`];
+  const lines = [`check: ${reds[0]?.step ?? "setup"} red after 12.5s, 3 still running`, ...sections, ...table, `check: red ${reds.map(({ step }) => step).join(", ")}; log /runner/.git/check/logs/check-full-1.log`, "##[error]Process completed with exit code 1."];
+  return lines.map((line) => `check\tUNKNOWN STEP\t2026-12-01T03:29:17.3448764Z ${line}`).join("\n") + "\n";
+}
+
 const SHIP_GH = `#!/usr/bin/env node
 const { appendFileSync, existsSync, readFileSync, writeFileSync } = require("node:fs");
 const { execFileSync } = require("node:child_process");
@@ -39,7 +51,7 @@ if (process.argv.some((arg) => arg.includes("/actions/workflows/ship.yml/runs"))
   process.exit(0);
 }
 if (command === "run" && subcommand === "view") {
-  console.log("PASS src/server/db/index.integration.test.ts\\n${RED_TEST_LINE}");
+  process.stdout.write(readFileSync(state + "/failed-log", "utf8"));
   process.exit(0);
 }
 const sha = process.argv.join(" ").match(/head_sha=([0-9a-f]+)/)[1];
@@ -72,6 +84,8 @@ export function shipping({ releaseBranch = true } = {}) {
   const waited = join(state, "waited");
   for (const dir of ["runs", "plans"]) mkdirSync(join(state, dir), { recursive: true });
   writeFileSync(join(state, "open-issues"), "");
+  const failedLog = join(state, "failed-log");
+  writeFileSync(failedLog, failedCheckLog({ step: "integration", lines: ["PASS src/server/db/index.integration.test.ts", `^[[41m^[[1m ${RED_TEST_LINE.replace("FAIL ", "FAIL ^[[22m^[[49m")}`, "[ELIFECYCLE] Command failed with exit code 1."] }));
   mkdirSync(join(root, "bin"));
   writeFileSync(join(root, "bin", "gh"), SHIP_GH, { mode: 0o755 });
   const railwayDeploys = join(state, "railway-deploys");
@@ -96,6 +110,7 @@ export function shipping({ releaseBranch = true } = {}) {
     fullCheckWillBe: (sha: string, ...conclusions: (string | null)[]) => writeFileSync(join(state, "plans", sha), JSON.stringify(conclusions.map((conclusion) => ({ conclusion })))),
     railwayDeployed: (...deploys: { status: string; commitHash: string }[]) =>
       writeFileSync(railwayDeploys, JSON.stringify(deploys.map(({ status, commitHash }) => ({ status, meta: { commitHash } })))),
+    fullCheckLogIs: (log: string) => writeFileSync(failedLog, log),
     openIssue: (number: number) => writeFileSync(join(state, "open-issues"), `${number}\n`),
     shipDispatchedAt: (createdAt: string) => writeFileSync(join(state, "ship-dispatches"), JSON.stringify([{ created_at: createdAt, event: "workflow_dispatch" }])),
     run: (args: string[] = [], extra: Record<string, string> = {}) => execute(join(BIN, "ship"), session, shipEnv(extra), args),

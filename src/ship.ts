@@ -10,7 +10,7 @@ const DEPLOY_DEADLINE_SECONDS = Number(process.env.SHIP_DEPLOY_DEADLINE_SECONDS 
 const POLL_SECONDS = 15;
 const CI_WORKFLOW = "ci.yml";
 const CHECK_DEADLINE_SECONDS = Number(process.env.SHIP_CHECK_DEADLINE_SECONDS ?? 3600);
-const FAILING_LINES = 30;
+const SHOWN_LINES = 30;
 const SHIP_WORKFLOW = "ship.yml";
 const DISPATCH_COVERS_HOURS = 20;
 
@@ -162,13 +162,56 @@ function owner(): string {
   return login ? `@${login}` : "";
 }
 
-function failingTests(runId: number | undefined): string {
-  const log = runId ? gh(["run", "view", String(runId), "--log-failed"]).stdout : "";
-  return log
-    .split("\n")
-    .filter((line) => /\bFAIL\b|✗|×/.test(line))
-    .slice(0, FAILING_LINES)
-    .join("\n");
+const RED_OUTCOMES = new Set(["red", "overdue", "killed", "left"]);
+const STEP_SECTION = /^--- (\S+) (\S+) .*after [\d.]+s/;
+const STEP_ROW = /^ {2}(\S+) {2,}(ok|red|overdue|killed|left|skipped|covered) /;
+const LOG_PREFIX = /^[^\t]*\t[^\t]*\t\S+ ?/;
+const COLOR = /\^\[\[[0-9;]*[A-Za-z]/g;
+const LONGEST_LINE = 240;
+
+function failedLog(runId: number | undefined): { lines: string[]; unread?: string } {
+  if (!runId) return { lines: [], unread: "no CI run of it was found" };
+  const viewed = gh(["run", "view", String(runId), "--log-failed"]);
+  if (viewed.status !== 0) return { lines: [], unread: `gh run view ${runId} --log-failed failed: ${viewed.stderr.trim()}` };
+  const lines = viewed.stdout.split("\n").map((line) => line.replace(LOG_PREFIX, "").replace(COLOR, "").trimEnd().slice(0, LONGEST_LINE));
+  return { lines };
+}
+
+function redSteps(lines: string[]): Map<string, string[]> {
+  const steps = new Map<string, string[]>();
+  let open: string[] | undefined;
+  for (const line of lines) {
+    const [, sectionStep = "", sectionOutcome = ""] = STEP_SECTION.exec(line) ?? [];
+    const [row, rowStep = "", rowOutcome = ""] = STEP_ROW.exec(line) ?? [];
+    if (sectionStep) {
+      open = RED_OUTCOMES.has(sectionOutcome) ? [line] : undefined;
+      if (open) steps.set(sectionStep, open);
+    } else if (row || line.startsWith("check: ") || line.startsWith("##[")) {
+      open = undefined;
+      if (RED_OUTCOMES.has(rowOutcome) && !steps.has(rowStep)) steps.set(rowStep, [line.trim()]);
+    } else open?.push(line);
+  }
+  return steps;
+}
+
+function stepTail([header = "", ...output]: string[]): string[] {
+  while (output.at(-1) === "") output.pop();
+  return [header, ...output.slice(-SHOWN_LINES)];
+}
+
+function fenced(lines: string[]): string {
+  return ["```", ...lines, "```"].join("\n");
+}
+
+function whyRed(runId: number | undefined): string {
+  const { lines, unread } = failedLog(runId);
+  if (unread) return `Its log could not be read: ${unread}.`;
+  const steps = redSteps(lines);
+  const failingTests = [...new Set(lines.filter((line) => /\bFAIL\b|✗|×/.test(line)).map((line) => line.trim()))].slice(0, SHOWN_LINES);
+  const named = steps.size
+    ? [`Red steps: ${[...steps.keys()].join(", ")}`, ...[...steps.values()].map((section) => fenced(stepTail(section)))]
+    : [`Its log names no red step; its last lines:\n${fenced(lines.filter(Boolean).slice(-SHOWN_LINES))}`];
+  return [...named, ...(failingTests.length ? [`Failing tests:\n${failingTests.join("\n")}`] : [])].join("\n\n");
 }
 
 function holdForRedCheck(sha: string, live: string, runId: number | undefined): never {
@@ -176,7 +219,7 @@ function holdForRedCheck(sha: string, live: string, runId: number | undefined): 
   const body = [
     owner(),
     `The full check, integration suite included, is red on ${sha.slice(0, 7)}, so production stays on ${live.slice(0, 7)}, the last build that passed it.`,
-    `Failing:\n${failingTests(runId) || "(its log names none)"}`,
+    whyRed(runId),
     `Merges since ${live.slice(0, 7)}:\n${namesBetween(live, sha)}`,
     "Once a fix is on main, run ship.",
   ]
