@@ -168,6 +168,7 @@ const STEP_ROW = /^ {2}(\S+) {2,}(ok|red|overdue|killed|left|skipped|covered) /;
 const LOG_PREFIX = /^[^\t]*\t[^\t]*\t\S+ ?/;
 const COLOR = /\^\[\[[0-9;]*[A-Za-z]/g;
 const LONGEST_LINE = 240;
+const ALL_STEPS_SHOWN_LINES = 180;
 
 function failedLog(runId: number | undefined): { lines: string[]; unread?: string } {
   if (!runId) return { lines: [], unread: "no CI run of it was found" };
@@ -194,9 +195,9 @@ function redSteps(lines: string[]): Map<string, string[]> {
   return steps;
 }
 
-function stepTail([header = "", ...output]: string[]): string[] {
+function stepTail([header = "", ...output]: string[], kept: number): string[] {
   while (output.at(-1) === "") output.pop();
-  return [header, ...output.slice(-SHOWN_LINES)];
+  return [header, ...output.slice(-kept)];
 }
 
 function fenced(lines: string[]): string {
@@ -208,8 +209,9 @@ function whyRed(runId: number | undefined): string {
   if (unread) return `Its log could not be read: ${unread}.`;
   const steps = redSteps(lines);
   const failingTests = [...new Set(lines.filter((line) => /\bFAIL\b|✗|×/.test(line)).map((line) => line.trim()))].slice(0, SHOWN_LINES);
+  const keptPerStep = Math.min(SHOWN_LINES, Math.floor(ALL_STEPS_SHOWN_LINES / Math.max(steps.size, 1)));
   const named = steps.size
-    ? [`Red steps: ${[...steps.keys()].join(", ")}`, ...[...steps.values()].map((section) => fenced(stepTail(section)))]
+    ? [`Red steps: ${[...steps.keys()].join(", ")}`, ...[...steps.values()].map((section) => fenced(stepTail(section, keptPerStep)))]
     : [`Its log names no red step; its last lines:\n${fenced(lines.filter(Boolean).slice(-SHOWN_LINES))}`];
   return [...named, ...(failingTests.length ? [`Failing tests:\n${failingTests.join("\n")}`] : [])].join("\n\n");
 }

@@ -109,6 +109,20 @@ describe("bin/ship moves production by pushing a commit that passed the full che
     expect(created.indexOf("'unused' is defined but never used")).toBeGreaterThan(lint);
   });
 
+  it("keeps an issue naming ten red steps of long lines under GitHub's 65,536-character body limit", async () => {
+    const { land, ship, issues, fullCheckLogIs } = await shippingApp();
+    land("tip", null);
+    const steps = Array.from({ length: 10 }, (_, at) => ({ step: `step${at}`, lines: Array.from({ length: 40 }, () => "x".repeat(300)) }));
+    fullCheckLogIs(failedCheckLog(...steps));
+
+    expect((await ship("--daily")).status).toBe(1);
+
+    const created = issues().find(([command]) => command === "create") ?? [];
+    expect(created.at(-2)).toBe("--body");
+    expect(created.at(-1)).toContain("--- step9 red");
+    expect(created.at(-1)?.length).toBeLessThan(65_536);
+  });
+
   it("comments on the open held-ship issue instead of filing another", async () => {
     const { land, ship, issues, openIssue } = await shippingApp();
     land("tip", null);
