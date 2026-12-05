@@ -1,12 +1,13 @@
 {
- "source": "collod873/agent-hooks@1afdde023c0120b5dc137d1fc6ca16dcd24b0b84",
+ "source": "collod873/agent-hooks@2cc09a7c006a2960e18915d495f045bad36d998d",
  "layer": "typescript",
  "files": {
-  "ci.yml": "3027fdff63c4e4ed5b77f59d07cf73410ab01b1c0f999d89a2c821ab5d885343",
+  "ci.yml": "90e87977e8f19f812b2a6f165448df0a676b6ecf657282c7f60f2c3b0fa94112",
+  "dependabot-pr": "148bde985d459e6dc999a9771e5dd000c508fd66dea7b146d5c3dac982aefe40",
   "run": "3fd3fb152e55d1e47bc3c401c866ac9fa7763a1f20afef4cf4b3a5a4459bf68e",
   "security/leaks": "415e2fcf7ff28fbe088ec725b5a566d545179faf02fcf826383f15deb5ed1377",
   "security/tools.py": "3cf205dc74550decbd04f9d35f9ceda812d50bcee14400cc642b1817049e6de0",
-  "security/vulns": "39541ea74fbc9ce44c964a0ba826a4abfa2873267895b906bbbb56d0692c9b66",
+  "security/vulns": "e05e318b3af7953e81112bd30fe1980ea7dac40aa52ff486db9c1a073f614cc9",
   "typescript/closure.mjs": "f21c6bf0c5c2869af1e7bcf49097ad7e06a3aa75788e32fa4a86d3abe030c275",
   "typescript/code-keys.mjs": "cefc5a4f3c2ca56d91c14c8b9059dd1a0f501519ed3ea438a320076579879f67",
   "typescript/files.mjs": "a7b40789d2cd00a5c3d53d2e648d4feee410f75d4977aceccd3ce058466886b6",
@@ -26,11 +27,11 @@
   "typescript/rules/no-top-level-global-write.mjs": "80c42849d5ad28eed06de930fe27046a4685f77c2743b00288e0a6c99e1901a2",
   "typescript/rules/require-use-client.mjs": "328c7a34396fc84b0700ed92a5a264157a961d49bfbabca4e73f3b180687ce30",
   "typescript/run": "347eb9509322383c03d0892a4e42a1229084e16d49d90c66691691dc725fa830",
-  "typescript/run.mjs": "d2be6c1aa8121a5c2e6b8ae0f8be712dd5f3ad102e74a35983d177651bebc23b",
+  "typescript/run.mjs": "9daf6e131d1ce594e51822efacb00948963e420a5861347c8c18552893c9c108",
   "typescript/setup": "efbc5bf33e8de96614cbe47a3c0ca12dae0077dec59843ed72569af1311c9d09",
   "typescript/setup.mjs": "d02b728e5bfdb807c153bc2145638376856ecf7413bcd98dffadf8057991bbc4",
-  "typescript/stages.mjs": "4a998f8211cb8c73339f81db3764d55dce97a1c3fc086e99aa5f43250427273e",
-  "typescript/tools.mjs": "6017f6a2208773bf7245638f65451b07fb8a09165e7475d8c82040cd4b876125",
+  "typescript/stages.mjs": "71852febf10d6e01a9e7e921fc9c8e241f0b44d32b05dc5fc6c00b0bc3152d16",
+  "typescript/tools.mjs": "ba7875780b018ad99953549be986b6408ed3d687549f83582e2a5d234d5622f6",
   "typescript/tsconfig-guard.mjs": "1bdbc17ddec29c8201310007ece6d12f8d1ed4e8ba7bf5de6ef290740014f63c",
   "typescript/tsconfig.base.json": "cbc394788f18ca8975d4047a94d340e7d74b0c965e948f2c853234acb34e6638",
   "typescript/typecheck": "cc0064c5f823e62b3aa55dd2eddd700a30cf539cfddab8fc4ee2df74b64e509f",
@@ -42,14 +43,14 @@
  },
  "tools": {
   "@eslint/js": "10.0.1",
-  "eslint": "10.13.0",
-  "globals": "17.13.0",
-  "knip": "6.43.0",
-  "oxlint": "1.89.0",
-  "oxlint-tsgolint": "7.0.2005",
+  "eslint": "10.16.0",
+  "globals": "17.14.0",
+  "knip": "6.49.0",
+  "oxlint": "1.95.0",
+  "oxlint-tsgolint": "7.0.2009",
   "typescript": "6.0.3",
-  "typescript-eslint": "8.72.0",
+  "typescript-eslint": "8.74.0",
   "typescript-native": "npm:typescript@7.0.2",
-  "vitest": "5.0.5"
+  "vitest": "5.1.2"
  }
 }
