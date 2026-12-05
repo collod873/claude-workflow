@@ -1,0 +1,91 @@
+#!/usr/bin/env python3
+import os
+import subprocess
+import sys
+
+MACHINE_WORKFLOW = ".github/workflows/machine.yml"
+MAJOR = "version-update:semver-major"
+TICKET, BUG = "ticket", "bug"
+RULING = "Collin, 2026-12-04: \"keep this very high quality but simpler so I don't need to be involved\""
+
+
+def gh(*args: str) -> subprocess.CompletedProcess:
+    return subprocess.run(["gh", *args], capture_output=True, text=True, check=False)
+
+
+def ran(*args: str) -> str:
+    done = gh(*args)
+    if done.returncode:
+        raise SystemExit(f"✗ gh {' '.join(args[:3])}: {done.stderr.strip()}")
+    return done.stdout.strip()
+
+
+def ticket_title(number: str, title: str) -> str:
+    return f"Dependabot #{number}: {title}"
+
+
+def enrolled(repo: str) -> bool:
+    return gh("api", f"repos/{repo}/contents/{MACHINE_WORKFLOW}", "--silent").returncode == 0
+
+
+def filed(repo: str, number: str) -> str:
+    prefix = f"Dependabot #{number}:"
+    found = ran("issue", "list", "-R", repo, "--state", "open", "--search", f'"{prefix}" in:title',
+                "--json", "number,title", "--jq", f'.[] | select(.title | startswith("{prefix}")) | .number')
+    return found.split()[0] if found else ""
+
+
+def ticket_body(number: str, title: str, url: str, run_url: str, major: bool) -> str:
+    if major:
+        why = (f"Dependabot's PR #{number} is a major upgrade, which never merges on its own:\n\n> {title}\n\n"
+               f"Upgrade it here instead: read the release notes and changelog between the two versions and adapt "
+               f"this repo's code to every breaking change, not only the ones check catches.\n\n{RULING}")
+    else:
+        why = (f"Dependabot's PR #{number} went red, so it cannot merge on its own:\n\n> check failed on {title}: "
+               f"{run_url}\n\nRead that run's log, then make the upgrade pass here, fixing this repo's code; a package "
+               f"that cannot be upgraded yet stays at its version with a Dependabot ignore entry naming why.\n\n{RULING}")
+    return (f"## Why\n\n{why}\n\nPR: {url}\n\n## Done when\n\n"
+            f"- main carries the versions PR #{number} proposes, or an ignore entry for each one held back saying why\n"
+            f"- check is green on main with them\n"
+            f"- PR #{number} is closed\n")
+
+
+def decide(update: str, result: str) -> str:
+    if result == "success" and update != MAJOR:
+        return "merge"
+    if update == MAJOR or result == "failure":
+        return "ticket"
+    return "wait"
+
+
+def main() -> int:
+    repo, number, title = os.environ["REPO"], os.environ["PR"], os.environ["PR_TITLE"]
+    url, run_url = os.environ["PR_URL"], os.environ["RUN_URL"]
+    update, result = os.environ.get("UPDATE_TYPE", ""), os.environ.get("CHECK_RESULT", "")
+    verdict = decide(update, result)
+    if verdict == "merge":
+        ran("pr", "merge", number, "-R", repo, "--auto", "--merge")
+        print(f"✓ #{number} green and not a major upgrade: merging")
+        return 0
+    if verdict == "wait":
+        print(f"· #{number}: check {result or 'unknown'}, nothing to do until it finishes")
+        return 0
+    if not enrolled(repo):
+        print(f"::warning::#{number} needs the machine but {repo} has no {MACHINE_WORKFLOW}; it stays open")
+        return 0
+    already = filed(repo, number)
+    if already:
+        print(f"· #{number} is already ticket #{already}")
+        return 0
+    major = update == MAJOR
+    labels = [TICKET] if major else [TICKET, BUG]
+    created = ran("issue", "create", "-R", repo, "--title", ticket_title(number, title),
+                  "--body", ticket_body(number, title, url, run_url, major),
+                  *[part for label in labels for part in ("--label", label)])
+    ran("pr", "comment", number, "-R", repo, "--body", f"Handed to the machine: {created}")
+    print(f"✓ #{number} handed to the machine: {created}")
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

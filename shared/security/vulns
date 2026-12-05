@@ -58,7 +58,7 @@ def vuln_findings(report: dict, production: set[tuple[str, str]] | None, excepti
                 serious = (score is not None and score >= SERIOUS_CVSS) or label in SERIOUS_LABELS
                 if (dev_only and not serious) or standing & set(group["ids"]):
                     continue
-                where = "; pinned by agent-hooks, so bump it in its shared/*/tools.json, not here" if name in pinned else ""
+                where = "; pinned by agent-hooks, so bump it in its shared/package.json, not here" if name in pinned else ""
                 findings.append(f"{name}@{version}: {group['ids'][0]} (severity {group.get('max_severity') or label or '?'}){where}")
     return findings
 

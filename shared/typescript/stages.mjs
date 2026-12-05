@@ -418,6 +418,23 @@ export async function oxlintStage(root, files, eslint) {
   );
 }
 
+export async function timedStages(stages) {
+  const seconds = {};
+  const results = await Promise.all(
+    Object.entries(stages).map(async ([name, start]) => {
+      const started = performance.now();
+      const result = await start();
+      seconds[name] = (performance.now() - started) / 1000;
+      return [name, result];
+    }),
+  );
+  const slowestFirst = Object.entries(seconds).sort(([, a], [, b]) => b - a);
+  console.error(
+    `lint: took ${slowestFirst.map(([name, spent]) => `${name} ${spent.toFixed(1)}s`).join(", ")}`,
+  );
+  return Object.fromEntries(results);
+}
+
 export function refused(layer, refusals, verb = "lint") {
   for (const refusal of refusals) console.error(`${verb}: refused, ${refusal}`);
   if (refusals.length > 0) {
