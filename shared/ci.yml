@@ -183,3 +183,48 @@ jobs:
       - name: Remove Postgres
         if: always() && env.DATABASE_CONTAINER != ''
         run: docker rm --force "$DATABASE_CONTAINER" >/dev/null
+
+  dependabot:
+    name: dependabot
+    needs: check
+    if: ${{ always() && github.event_name == 'pull_request' && github.event.pull_request.user.login == 'dependabot[bot]' && vars.CORE_APP_CLIENT_ID != '' }}
+    runs-on: ${{ vars.CI_RUNNER || 'ubuntu-latest' }}
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      pull-requests: read
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ github.event.pull_request.base.sha }}
+          sparse-checkout: shared/dependabot-pr
+          sparse-checkout-cone-mode: false
+
+      - id: meta
+        uses: dependabot/fetch-metadata@v3
+        with:
+          github-token: ${{ github.token }}
+
+      - id: app
+        name: Log in as the core App to merge the PR or file its ticket
+        uses: actions/create-github-app-token@v3
+        with:
+          client-id: ${{ vars.CORE_APP_CLIENT_ID }}
+          private-key: ${{ secrets.CORE_APP_PRIVATE_KEY }}
+          owner: ${{ github.repository_owner }}
+          repositories: ${{ github.event.repository.name }}
+          permission-contents: write
+          permission-pull-requests: write
+          permission-issues: write
+
+      - name: Merge a green minor or patch upgrade; hand a red or major one to the machine
+        env:
+          GH_TOKEN: ${{ steps.app.outputs.token }}
+          REPO: ${{ github.repository }}
+          PR: ${{ github.event.pull_request.number }}
+          PR_TITLE: ${{ github.event.pull_request.title }}
+          PR_URL: ${{ github.event.pull_request.html_url }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+          UPDATE_TYPE: ${{ steps.meta.outputs.update-type }}
+          CHECK_RESULT: ${{ needs.check.result }}
+        run: python3 shared/dependabot-pr
