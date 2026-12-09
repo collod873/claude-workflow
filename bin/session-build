@@ -2,7 +2,7 @@
 set -uo pipefail
 
 usage="session-build: usage: GH_REPO=<owner/repo> session-build <issue number>
-Builds the issue in a background Claude session in a worktree of the owner's own checkout under ~/Claude Projects or ~/.agents, as if he typed /tdd there, and opens a terminal window on it. Ends red, naming the session for him to pick up, when the issue is still open after."
+Builds the issue in a background Claude session in a worktree of the owner's own checkout under ~/Claude Projects or ~/.agents, as if he typed /tdd there, and opens a terminal window on it. Ends red, naming the session for him to pick up, when the issue is still open after, or when the session still runs at SESSION_BUILD_DEADLINE seconds (default 10800)."
 
 if [[ ${1:-} == --help ]]; then
   printf '%s\n' "$usage"
@@ -57,9 +57,27 @@ fi
 wt.exe --title "$GH_REPO#$issue" wsl.exe -e "$(command -v claude)" attach "$id" ||
   printf 'session-build: no window opened; claude attach %s opens the session\n' "$id"
 
+deadline_seconds=${SESSION_BUILD_DEADLINE:-10800}
+deadline=$((SECONDS + deadline_seconds))
 while :; do
-  if ended=$(claude agents --json --all | jq -er --arg id "$id" '.[] | select(.id == $id) | .state'); then
+  if agents=$(claude agents --json --all); then
+    session=$(jq -c --arg id "$id" 'map(select(.id == $id)) | first // empty' <<<"$agents")
+    if [[ -z $session ]]; then
+      ended=gone
+      break
+    fi
+    ended=$(jq -r .state <<<"$session")
     [[ $ended == starting || $ended == queued || $ended == working ]] || break
+    if [[ $(jq -r .status <<<"$session") == idle && $(gh issue view "$issue" --json state --jq .state) == CLOSED ]]; then
+      ended=idle
+      break
+    fi
+  fi
+  if ((SECONDS >= deadline)); then
+    gave_up="session-build: $GH_REPO#$issue is still being built after $((deadline_seconds / 60)) minutes, so its runner is freed; claude attach $id picks the session up"
+    gh issue comment "$issue" --body "$gave_up"
+    printf '%s\n' "$gave_up" >&2
+    exit 1
   fi
   sleep 30
 done
@@ -68,4 +86,4 @@ if [[ $(gh issue view "$issue" --json state --jq .state) != CLOSED ]]; then
   printf 'session-build: %s#%s is still open, and its session is %s; claude attach %s picks it up\n' "$GH_REPO" "$issue" "$ended" "$id" >&2
   exit 1
 fi
-claude stop "$id"
+[[ $ended == gone ]] || claude stop "$id"

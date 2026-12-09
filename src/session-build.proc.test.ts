@@ -50,6 +50,31 @@ describe("bin/session-build builds an issue in a background Claude session in th
     expect(building.stopped()).toEqual([]);
   });
 
+  it("stops the session once the issue is closed and it sits idle, though its state still reads working", () => {
+    const building = sessionBuilding({ answers: ["working", "idle/working"] });
+
+    expect(building.run().status).toBe(0);
+    expect(building.stopped()).toEqual([SESSION_ID]);
+  });
+
+  it("leaves its wait when the session is gone from the list, ending red on an issue still open", () => {
+    const building = sessionBuilding({ stateAfter: "OPEN", answers: ["working", "gone"] });
+    const built = building.run();
+
+    expect(built.status).toBe(1);
+    expect(built.stderr).toContain("collod873/Mezzanine#902 is still open");
+    expect(built.stderr).toContain("its session is gone");
+  });
+
+  it("gives up at its deadline with an issue comment naming the session, so the runner frees", () => {
+    const building = sessionBuilding({ stateAfter: "OPEN", answers: ["working"], deadline: 0 });
+    const built = building.run();
+
+    expect(built.status).toBe(1);
+    expect(building.comments().join("\n")).toContain(`claude attach ${SESSION_ID}`);
+    expect(built.stderr).toContain(`claude attach ${SESSION_ID}`);
+  });
+
   it("starts no second session in a worktree a session from before worked in, and names that one to pick up instead", () => {
     const building = sessionBuilding({ earlier: true });
     const built = building.run();
