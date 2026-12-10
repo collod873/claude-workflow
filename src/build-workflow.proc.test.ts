@@ -306,7 +306,7 @@ describe("every job that spends a model is watched as it goes, read after it end
     }
   });
 
-  it("a stage's Claude keeps its temp files in the runner's own TMPDIR and its tools reach the job's own claude-workflow checkout, whatever folders the owner's claude-config names, since the runner's user cannot reach his home (Lumaria#1535, Lumaria#1661)", () => {
+  it("a stage's Claude keeps its temp files in the runner's own TMPDIR and its tools reach the job's own claude-workflow checkout, whatever folders the owner's claude-config names, since the runner's user cannot reach his home (Lumaria#1535, Lumaria#1661, #1833)", () => {
     const fetching = modelJobs()
       .flatMap(({ steps }) => steps)
       .find((step) => /CLAUDE_CONFIG_DIR=.*GITHUB_ENV/.test(step.run ?? ""));
@@ -319,7 +319,7 @@ describe("every job that spends a model is watched as it goes, read after it end
     writeFileSync(join(runnerTemp, "agent-hooks", "hookcheck.py"), `print('{"hooks": {"Stop": [{"hooks": [{"type": "command", "command": "stop-hook"}]}]}}')`);
     writeFileSync(
       join(bin, "git"),
-      `#!/bin/sh\nfor last; do :; done\nmkdir -p "$last"\nprintf '%s' '{"env":{"CLAUDE_CODE_TMPDIR":"/home/collin/.cache/claude-tmp","CLAUDE_WORKFLOW_ROOT":"/home/collin/Claude Projects/Workflow","EFFORT":"low"},"hooks":{}}' >"$last/settings.json"\n`,
+      `#!/bin/sh\nfor last; do :; done\nmkdir -p "$last"\nprintf '%s' '{"env":{"CLAUDE_CODE_TMPDIR":"/home/collin/.cache/claude-tmp","TMPDIR":"/home/collin/.cache/tmp","CLAUDE_WORKFLOW_ROOT":"/home/collin/Claude Projects/Workflow","EFFORT":"low"},"hooks":{}}' >"$last/settings.json"\n`,
       { mode: 0o755 },
     );
 
@@ -328,6 +328,7 @@ describe("every job that spends a model is watched as it goes, read after it end
     expect(fetched.status, fetched.stderr).toBe(0);
     const { env, hooks } = JSON.parse(readFileSync(join(runnerTemp, "claude-config", "settings.json"), "utf8")) as { env: Record<string, string>; hooks: unknown };
     expect(env.CLAUDE_CODE_TMPDIR).toBe(ownTemp);
+    expect(env.TMPDIR).toBe(ownTemp);
     expect(env.CLAUDE_WORKFLOW_ROOT).toBe(workspace);
     expect(env.EFFORT).toBe("low");
     expect(hooks).toEqual({ Stop: [{ hooks: [{ type: "command", command: "stop-hook" }] }] });
