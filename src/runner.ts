@@ -106,6 +106,7 @@ function provisionUser(): string {
     asRoot(`useradd --create-home --shell /bin/bash --groups docker ${USER}`);
   }
   asRoot(`[ -e /var/lib/systemd/linger/${USER} ] || loginctl enable-linger ${USER}`);
+  asRoot(`! getent group kvm >/dev/null || id -nG ${USER} | grep -qw kvm || usermod -aG kvm ${USER}`);
   return `/run/user/${run("id", ["-u", USER]).trim()}`;
 }
 

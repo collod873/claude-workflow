@@ -113,6 +113,13 @@ describe("bin/runner moves a private repo's jobs between this PC and GitHub's ru
     expect(placed(`/home/ghrunner/runners/collod873-Lumaria/${HOST}-1/.env`).split("\n")).toContain("XDG_RUNTIME_DIR=/run/user/1001");
   });
 
+  it("puts ghrunner in the kvm group wherever the machine has one, so an Android emulator a job boots can use KVM", () => {
+    const { run, sudo } = switching();
+
+    expect(run("pc").status).toBe(0);
+    expect(sudo()).toContain("bash -c ! getent group kvm >/dev/null || id -nG ghrunner | grep -qw kvm || usermod -aG kvm ghrunner");
+  });
+
   it("gives each PC runner its own temp folder short enough that a socket a job opens under it fits Linux's 107 characters, however long the repo's name", () => {
     const { run, placed } = switching({ userExists: false });
     run("pc");
