@@ -124,13 +124,52 @@ describe("bin/ship moves production by pushing a commit that passed the full che
   });
 
   it("comments on the open held-ship issue instead of filing another", async () => {
-    const { land, ship, issues, openIssue } = await shippingApp();
-    land("tip", null);
-    openIssue(2501);
+    const { land, ship, issues, openIssues } = await shippingApp();
+    const tip = land("tip", null);
+    openIssues({ number: 2501, title: `Ship held: the full check is red on ${tip.slice(0, 7)}` });
 
     expect((await ship("--daily")).status).toBe(1);
     expect(issues().some(([command]) => command === "create")).toBe(false);
     expect(issues().find(([command]) => command === "comment")).toContain("2501");
+  });
+
+  it("quotes a build error and its cause stack that sit above a long tail of warnings, so the failing file and line reach the issue", async () => {
+    const { land, ship, issues, fullCheckLogIs } = await shippingApp();
+    land("tip", null);
+    const cause = [
+      "Error: Failed to collect page data for /accounting/tips/csv",
+      "    at ignore-listed frames {",
+      "  [cause]: TypeError: The \"path\" argument must be of type string. Received undefined",
+      "      at join (node:path:1268:7)",
+      "      at payslipFolder (src/features/accounting/server/separation.ts:35:10)",
+      "}",
+    ];
+    const warnings = Array.from({ length: 80 }, (_, at) => `    ./src/features/settings/server/warned-${at}.ts`);
+    fullCheckLogIs(failedCheckLog({ step: "build", lines: ["... 2040 lines cut", ...cause, "... 1900 lines cut", ...warnings, "> Build error occurred", "Error: Failed to collect page data for /accounting/tips/csv", "    at ignore-listed frames {", "  type: 'Error'", "}", "[ELIFECYCLE] Command failed with exit code 1."] }));
+
+    expect((await ship("--daily")).status).toBe(1);
+
+    const created = issues().find(([command]) => command === "create")?.join(" ") ?? "";
+    expect(created).toContain('[cause]: TypeError: The "path" argument must be of type string. Received undefined');
+    expect(created).toContain("src/features/accounting/server/separation.ts:35:10");
+    expect(created).toContain("[ELIFECYCLE] Command failed with exit code 1.");
+    expect(created).toContain("warned-79.ts");
+  });
+
+  it("closes the open held-ship issues a new one supersedes, linking it, and leaves other issues open", async () => {
+    const { land, ship, issues, openIssues } = await shippingApp();
+    land("tip", null);
+    openIssues(
+      { number: 3198, title: "Ship held: the full check is red on a80ab4a" },
+      { number: 3300, title: "Ship held: the full check did not finish on d06873a" },
+      { number: 2495, title: "Production deploy of 1423e3e failed" },
+    );
+
+    expect((await ship("--daily")).status).toBe(1);
+
+    const closed = issues().filter(([command]) => command === "close");
+    expect(closed.map(([, number]) => number)).toEqual(["3198", "3300"]);
+    expect(closed.every((call) => call.join(" ").includes("https://github.com/owner/app/issues/4000"))).toBe(true);
   });
 
   it("refuses when the full check is red, and production stays put", async () => {
@@ -197,9 +236,9 @@ describe("bin/ship --daily waits for production's /api/health to report the rele
   });
 
   it("comments on the open deploy issue instead of filing another", async () => {
-    const { land, ship, issues, openIssue } = await shippingApp();
-    land("green", FULL_CHECK_PASSED);
-    openIssue(2495);
+    const { land, ship, issues, openIssues } = await shippingApp();
+    const green = land("green", FULL_CHECK_PASSED);
+    openIssues({ number: 2495, title: `Production deploy of ${green.slice(0, 7)} failed` });
 
     expect((await ship("--daily")).status).toBe(1);
     expect(issues().some(([command]) => command === "create")).toBe(false);
@@ -363,10 +402,10 @@ describe("bin/ship --daily files an issue when the full check is still waiting i
   });
 
   it("comments on the open issue the next day's run would otherwise duplicate", async () => {
-    const { land, shipWithoutWaiting, fullCheckWillBe, issues, openIssue } = await shippingApp();
+    const { land, shipWithoutWaiting, fullCheckWillBe, issues, openIssues } = await shippingApp();
     const tip = land("tip", null);
     fullCheckWillBe(tip, null);
-    openIssue(2600);
+    openIssues({ number: 2600, title: `Ship held: the full check did not finish on ${tip.slice(0, 7)}` });
 
     expect((await shipWithoutWaiting("--daily")).status).toBe(1);
     expect(issues().some(([command]) => command === "create")).toBe(false);

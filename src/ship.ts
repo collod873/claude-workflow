@@ -13,6 +13,7 @@ const CHECK_DEADLINE_SECONDS = Number(process.env.SHIP_CHECK_DEADLINE_SECONDS ??
 const SHOWN_LINES = 30;
 const SHIP_WORKFLOW = "ship.yml";
 const DISPATCH_COVERS_HOURS = 20;
+const HELD_TITLE = "Ship held:";
 
 const USAGE = `ship: put main's newest green commit on production by moving the release branch Railway deploys.
 When origin has no release branch yet, ship starts it at the commit production serves (from
@@ -20,7 +21,7 @@ SHIP_HEALTH_URL's build, else Railway's newest successful deploy of SHIP_SERVICE
 
   ship                 ship main's newest commit once the full check, integration suite included, has
                        passed on it (only a hand-started CI run counts, never a pull-request or push run; one is started when none has), then wait for its deploy; a red
-                       holds the ship, production stays put and a bug is filed
+                       holds the ship, production stays put and a bug is filed that closes the held ones it supersedes
   ship --to <commit>   ship that commit; one older than production is a rollback, and the migrations
                        it leaves behind stay applied, so they are named
   ship --daily         the scheduled run: stays put after a rollback until someone ships forward by
@@ -114,7 +115,7 @@ function remoteMainHead(): string {
 }
 
 function reportUnfinishedCheck(sha: string, live: string): never {
-  const title = `Ship held: the full check did not finish on ${sha.slice(0, 7)}`;
+  const title = `${HELD_TITLE} the full check did not finish on ${sha.slice(0, 7)}`;
   const body = [
     owner(),
     `The full check on ${sha.slice(0, 7)} did not finish in ${CHECK_DEADLINE_SECONDS / 60} minutes, so production stays on ${live.slice(0, 7)}.`,
@@ -122,7 +123,7 @@ function reportUnfinishedCheck(sha: string, live: string): never {
   ]
     .filter(Boolean)
     .join("\n\n");
-  return die(`✗ ship: ${title}. Filed: ${fileOrComment(title, body)}`);
+  return die(`✗ ship: ${title}. Filed: ${fileHeld(title, body)}`);
 }
 
 async function fullCheckOf(sha: string, live: string): Promise<FullCheck> {
@@ -157,6 +158,18 @@ function fileOrComment(title: string, body: string): string {
   return filed.stdout.trim() || `#${existing}`;
 }
 
+function fileHeld(title: string, body: string): string {
+  const filed = fileOrComment(title, body);
+  const filedNumber = /(?:issues\/|#)(\d+)/.exec(filed)?.[1];
+  const open = gh(["issue", "list", "--state", "open", "--search", `"${HELD_TITLE}" in:title`, "--json", "number,title", "--jq", `.[] | select(.title | startswith("${HELD_TITLE}")) | .number`]);
+  if (open.status !== 0) die(`✗ ship: ${title}. Filed: ${filed}, and listing the held issues it supersedes failed.\n${open.stderr.trim()}`);
+  for (const superseded of open.stdout.split("\n").filter((number) => number && number !== filedNumber)) {
+    const closed = gh(["issue", "close", superseded, "--comment", `Superseded by ${filed}, the newest held ship.`]);
+    if (closed.status !== 0) die(`✗ ship: ${title}. Filed: ${filed}, and closing #${superseded}, which it supersedes, failed.\n${closed.stderr.trim()}`);
+  }
+  return filed;
+}
+
 function owner(): string {
   const login = process.env.GITHUB_REPOSITORY_OWNER;
   return login ? `@${login}` : "";
@@ -168,6 +181,7 @@ const STEP_ROW = /^ {2}(\S+) {2,}(ok|red|overdue|killed|left|skipped|covered) /;
 const LOG_PREFIX = /^[^\t]*\t[^\t]*\t\S+ ?/;
 const COLOR = /\^\[\[[0-9;]*[A-Za-z]/g;
 const LONGEST_LINE = 240;
+const ERROR_OPENS = /^\s*(?:\[cause\]:\s*)?(?:\w*Error(?: \[\w+\])?:|Traceback \(most recent call last\):)/;
 const ALL_STEPS_SHOWN_LINES = 180;
 
 function failedLog(runId: number | undefined): { lines: string[]; unread?: string } {
@@ -195,9 +209,23 @@ function redSteps(lines: string[]): Map<string, string[]> {
   return steps;
 }
 
-function stepTail([header = "", ...output]: string[], kept: number): string[] {
+function errorLines(lines: string[]): number[] {
+  const found: number[] = [];
+  let inError = false;
+  lines.forEach((line, at) => {
+    inError = ERROR_OPENS.test(line) || (inError && line.trim() !== "" && (/^\s/.test(line) || line.startsWith("}")));
+    if (inError) found.push(at);
+  });
+  return found;
+}
+
+function stepExcerpt([header = "", ...output]: string[], budget: number): string[] {
   while (output.at(-1) === "") output.pop();
-  return [header, ...output.slice(-kept)];
+  const leastTail = Math.min(SHOWN_LINES, Math.ceil(budget / 2));
+  const errors = errorLines(output.slice(0, Math.max(output.length - leastTail, 0))).slice(0, budget - leastTail);
+  const tailFrom = Math.max(output.length - Math.min(SHOWN_LINES, budget - errors.length), 0);
+  const quoted = errors.filter((at) => at < tailFrom).map((at) => output[at] ?? "");
+  return [header, ...quoted, ...(quoted.length ? ["..."] : []), ...output.slice(tailFrom)];
 }
 
 function fenced(lines: string[]): string {
@@ -209,15 +237,15 @@ function whyRed(runId: number | undefined): string {
   if (unread) return `Its log could not be read: ${unread}.`;
   const steps = redSteps(lines);
   const failingTests = [...new Set(lines.filter((line) => /\bFAIL\b|✗|×/.test(line)).map((line) => line.trim()))].slice(0, SHOWN_LINES);
-  const keptPerStep = Math.min(SHOWN_LINES, Math.floor(ALL_STEPS_SHOWN_LINES / Math.max(steps.size, 1)));
+  const budgetPerStep = Math.floor(ALL_STEPS_SHOWN_LINES / Math.max(steps.size, 1));
   const named = steps.size
-    ? [`Red steps: ${[...steps.keys()].join(", ")}`, ...[...steps.values()].map((section) => fenced(stepTail(section, keptPerStep)))]
+    ? [`Red steps: ${[...steps.keys()].join(", ")}`, ...[...steps.values()].map((section) => fenced(stepExcerpt(section, budgetPerStep)))]
     : [`Its log names no red step; its last lines:\n${fenced(lines.filter(Boolean).slice(-SHOWN_LINES))}`];
   return [...named, ...(failingTests.length ? [`Failing tests:\n${failingTests.join("\n")}`] : [])].join("\n\n");
 }
 
 function holdForRedCheck(sha: string, live: string, runId: number | undefined): never {
-  const title = `Ship held: the full check is red on ${sha.slice(0, 7)}`;
+  const title = `${HELD_TITLE} the full check is red on ${sha.slice(0, 7)}`;
   const body = [
     owner(),
     `The full check, integration suite included, is red on ${sha.slice(0, 7)}, so production stays on ${live.slice(0, 7)}, the last build that passed it.`,
@@ -227,7 +255,7 @@ function holdForRedCheck(sha: string, live: string, runId: number | undefined): 
   ]
     .filter(Boolean)
     .join("\n\n");
-  return die(`✗ ship: ${title}. Filed: ${fileOrComment(title, body)}`);
+  return die(`✗ ship: ${title}. Filed: ${fileHeld(title, body)}`);
 }
 
 function namesBetween(older: string, newer: string): string {

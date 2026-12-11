@@ -34,7 +34,12 @@ const [command, subcommand] = process.argv.slice(2);
 const read = (file, fallback) => (existsSync(file) ? JSON.parse(readFileSync(file, "utf8")) : fallback);
 if (command === "issue") {
   appendFileSync(state + "/issue-calls", JSON.stringify(process.argv.slice(3)) + "\\n");
-  if (subcommand === "list") process.stdout.write(readFileSync(state + "/open-issues", "utf8"));
+  if (subcommand === "list") {
+    const phrase = (process.argv.join(" ").match(/--search "([^"]*)" in:title/) ?? [])[1] ?? "";
+    const open = readFileSync(state + "/open-issues", "utf8").split("\\n").filter(Boolean).map((line) => line.split("\\t"));
+    process.stdout.write(open.filter(([, title]) => title.includes(phrase)).map(([number]) => number + "\\n").join(""));
+  }
+  if (subcommand === "create") console.log("https://github.com/owner/app/issues/4000");
   process.exit(0);
 }
 if (command === "workflow") {
@@ -111,7 +116,7 @@ export function shipping({ releaseBranch = true } = {}) {
     railwayDeployed: (...deploys: { status: string; commitHash: string }[]) =>
       writeFileSync(railwayDeploys, JSON.stringify(deploys.map(({ status, commitHash }) => ({ status, meta: { commitHash } })))),
     fullCheckLogIs: (log: string) => writeFileSync(failedLog, log),
-    openIssue: (number: number) => writeFileSync(join(state, "open-issues"), `${number}\n`),
+    openIssues: (...open: { number: number; title: string }[]) => writeFileSync(join(state, "open-issues"), open.map(({ number, title }) => `${number}\t${title}\n`).join("")),
     shipDispatchedAt: (createdAt: string) => writeFileSync(join(state, "ship-dispatches"), JSON.stringify([{ created_at: createdAt, event: "workflow_dispatch" }])),
     run: (args: string[] = [], extra: Record<string, string> = {}) => execute(join(BIN, "ship"), session, shipEnv(extra), args),
     runAsync: (args: string[] = [], extra: Record<string, string> = {}) =>
