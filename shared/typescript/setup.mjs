@@ -12,6 +12,8 @@ const INSTALLERS = [
   { lockfile: "package-lock.json", install: ["npm", "ci"], codegen: ["npm", "run", "codegen"] },
 ];
 const KEY = join("node_modules", ".shared-setup-key");
+const PLAYWRIGHT_PACKAGES = ["playwright", "@playwright/test", "playwright-core"];
+const PLAYWRIGHT_BROWSERS = ["chromium-headless-shell", "webkit"];
 
 function ran(root, [tool, ...args]) {
   return stage(args[0], tool, args, root, {}, "setup");
@@ -33,8 +35,23 @@ function setup(root) {
     mkdirSync(join(root, "node_modules"), { recursive: true });
     writeFileSync(keyPath, wanted);
   }
-  if (JSON.parse(manifest).scripts?.codegen && !ran(root, installer.codegen)) return 1;
-  return 0;
+  const parsedManifest = JSON.parse(manifest);
+  if (parsedManifest.scripts?.codegen && !ran(root, installer.codegen)) return 1;
+  return installBrowsers(root, parsedManifest) ? 0 : 1;
+}
+
+function installBrowsers(root, manifest) {
+  const dependedOn = { ...manifest.dependencies, ...manifest.devDependencies };
+  const playwright = PLAYWRIGHT_PACKAGES.find((name) => name in dependedOn);
+  if (!playwright) return true;
+  return stage(
+    "playwright browsers",
+    process.execPath,
+    [join("node_modules", playwright, "cli.js"), "install", ...PLAYWRIGHT_BROWSERS],
+    root,
+    {},
+    "setup",
+  );
 }
 
 process.exit(setup(process.cwd()));
