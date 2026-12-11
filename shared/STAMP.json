@@ -1,5 +1,5 @@
 {
- "source": "collod873/agent-hooks@b6e6eb93d816e191441dbb644ca7e6c5f046409a",
+ "source": "collod873/agent-hooks@d53001dda09a6c95ec62e3d4f0d2f8cfca3786a6",
  "layer": "typescript",
  "files": {
   "ci.yml": "90e87977e8f19f812b2a6f165448df0a676b6ecf657282c7f60f2c3b0fa94112",
@@ -29,7 +29,7 @@
   "typescript/run": "347eb9509322383c03d0892a4e42a1229084e16d49d90c66691691dc725fa830",
   "typescript/run.mjs": "9daf6e131d1ce594e51822efacb00948963e420a5861347c8c18552893c9c108",
   "typescript/setup": "efbc5bf33e8de96614cbe47a3c0ca12dae0077dec59843ed72569af1311c9d09",
-  "typescript/setup.mjs": "d02b728e5bfdb807c153bc2145638376856ecf7413bcd98dffadf8057991bbc4",
+  "typescript/setup.mjs": "fe66382bff52a41780c4f8eb87c79f31ad05b95b11b27db3e56744df19029df2",
   "typescript/stages.mjs": "71852febf10d6e01a9e7e921fc9c8e241f0b44d32b05dc5fc6c00b0bc3152d16",
   "typescript/tools.mjs": "ba7875780b018ad99953549be986b6408ed3d687549f83582e2a5d234d5622f6",
   "typescript/tsconfig-guard.mjs": "1bdbc17ddec29c8201310007ece6d12f8d1ed4e8ba7bf5de6ef290740014f63c",
