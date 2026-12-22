@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { fieldText, inputField, screenNodes, whereIs } from "./android-screen.ts";
+import { emailChoice, fieldText, inputField, screenNodes, whereIs } from "./android-screen.ts";
 
 const node = ({ kind = "android.widget.TextView", text = "", label = "", bounds = "[0,0][100,50]", clickable = false }) =>
   `<node index="0" text="${text}" resource-id="" class="${kind}" content-desc="${label}" clickable="${clickable}" bounds="${bounds}" />`;
@@ -14,6 +14,13 @@ describe("reading an app's screen from a UI Automator dump", () => {
   it("knows the login screen by its title and email field, titled with the app's name or without", () => {
     expect(at("Today", node({ text: "Log in to Ozees" }), emailField())).toBe("login");
     expect(at("Home", node({ text: "Log in" }), emailField())).toBe("login");
+  });
+
+  it("knows a login that asks how to sign in first by its email button, until the field it opens shows", () => {
+    const byEmail = node({ kind: "android.widget.Button", text: "Continue with email", bounds: "[63,1781][1021,1900]", clickable: true });
+    expect(at("Home", node({ text: "Log in" }), byEmail)).toBe("login-choice");
+    expect(emailChoice(shown(node({ text: "Log in" }), byEmail))).toEqual({ x: 542, y: 1841 });
+    expect(at("Home", node({ text: "Log in" }), byEmail, emailField())).toBe("login");
   });
 
   it("knows the code screen, and that a refused code is a refusal rather than still waiting", () => {
