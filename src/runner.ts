@@ -5,7 +5,7 @@ import { gh as github, REPAIR_RUNNER } from "./post.ts";
 
 export const VARIABLE = "CI_RUNNER";
 export const LABEL = "pc";
-export const RECONCILE_LABEL = "pc-reconcile";
+const RECONCILE_LABEL = "pc-reconcile";
 const PC_RUNNERS = 4;
 const USER = "ghrunner";
 const HOME = `/home/${USER}`;
