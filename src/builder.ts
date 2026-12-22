@@ -75,11 +75,9 @@ interface Answer {
 
 const builderCaller = (ticket: string): Caller => ({ who: "the builder", said: `fix: #${ticket} needs the owner` });
 
-export const builderOf = (ticket: string) => `The builder of #${ticket}`;
+const builderOf = (ticket: string) => `The builder of #${ticket}`;
 const rewroteAsSpec = (ticket: string) => `${builderOf(ticket)} rewrote it as a spec, which the slicer cuts:`;
-export const dependsOn = (ticket: string) => `${builderOf(ticket)} found it depends on`;
 export const parkedBehind = (ticket: string, blockers: string[]) => `${builderOf(ticket)} parked it, blocked by ${blockers.join(", ")}:`;
-export const handedStep = (ticket: string, repo: string, filed: string[]) => `${builderOf(ticket)} handed its first step to ${repo} and filed ${filed.join(", ")}.`;
 const filedClosed = (ticket: string) => `Every ticket the builder of #${ticket} filed and waits on has closed:`;
 
 interface Handed {

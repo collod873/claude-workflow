@@ -1,0 +1,157 @@
+name: Android release
+
+"on":
+  workflow_call:
+    inputs:
+      artifact-prefix:
+        description: The app's name in its bundle artifact, <prefix>-android-<run>
+        required: true
+        type: string
+      version-prefix:
+        description: The version name's leading numbers, which the run number completes
+        required: true
+        type: string
+      home-tab:
+        description: The tab the smoke test's reviewer lands on beside a greeting
+        required: true
+        type: string
+      reviewer:
+        description: The position in REVIEWER_EMAILS, from 1, of the account the smoke test signs in as
+        required: true
+        type: number
+      track:
+        description: Play track
+        required: false
+        type: string
+        default: internal
+      status:
+        description: Release status (draft until the app's first review)
+        required: false
+        type: string
+        default: draft
+
+permissions: {}
+
+jobs:
+  release:
+    concurrency:
+      group: android-release
+      cancel-in-progress: false
+    runs-on: ${{ vars.CI_RUNNER || 'ubuntu-latest' }}
+    timeout-minutes: 60
+    permissions:
+      contents: read
+    env:
+      AAB: android/app/build/outputs/bundle/release/app-release.aab
+    steps:
+      - uses: actions/checkout@v7
+
+      - id: app
+        uses: actions/create-github-app-token@v3
+        with:
+          client-id: ${{ vars.CORE_APP_CLIENT_ID }}
+          private-key: ${{ secrets.CORE_APP_PRIVATE_KEY }}
+          owner: ${{ github.repository_owner }}
+          repositories: claude-workflow
+          permission-contents: read
+
+      - uses: actions/checkout@v7
+        with:
+          repository: ${{ github.repository_owner }}/claude-workflow
+          ref: main
+          token: ${{ steps.app.outputs.token }}
+          persist-credentials: false
+          path: .machine
+
+      - name: Enable pnpm via Corepack
+        run: corepack enable
+
+      - uses: actions/setup-node@v7
+        with:
+          node-version-file: .nvmrc
+          cache: pnpm
+
+      - run: pnpm install --frozen-lockfile --ignore-scripts
+
+      - uses: actions/setup-java@v6
+        with:
+          distribution: temurin
+          java-version: "21"
+          cache: gradle
+
+      - name: Android SDK
+        run: |
+          sdk="${ANDROID_HOME:-$RUNNER_TOOL_CACHE/android-sdk}"
+          tools="$sdk/cmdline-tools/latest/bin"
+          if [ ! -x "$tools/sdkmanager" ]; then
+            curl -fsSL -o "$RUNNER_TEMP/tools.zip" https://dl.google.com/android/repository/commandlinetools-linux-12266719_latest.zip
+            python3 -c 'import sys, zipfile; zipfile.ZipFile(sys.argv[1]).extractall(sys.argv[2])' "$RUNNER_TEMP/tools.zip" "$RUNNER_TEMP/tools"
+            mkdir -p "$sdk/cmdline-tools"
+            mv "$RUNNER_TEMP/tools/cmdline-tools" "$sdk/cmdline-tools/latest"
+            chmod +x "$tools"/*
+          fi
+          "$tools/sdkmanager" --licenses < <(yes) > /dev/null
+          "$tools/sdkmanager" "platforms;android-36" "build-tools;36.0.0" "platform-tools" > /dev/null
+          echo "ANDROID_HOME=$sdk" >> "$GITHUB_ENV"
+
+      - name: Firebase config
+        env:
+          GOOGLE_SERVICES_JSON: ${{ secrets.GOOGLE_SERVICES_JSON }}
+        run: |
+          if [ -n "$GOOGLE_SERVICES_JSON" ]; then
+            printf '%s' "$GOOGLE_SERVICES_JSON" > android/app/google-services.json
+          fi
+
+      - run: pnpm exec cap sync android
+
+      - name: Upload key
+        env:
+          ANDROID_UPLOAD_KEYSTORE_BASE64: ${{ secrets.ANDROID_UPLOAD_KEYSTORE_BASE64 }}
+        run: |
+          printf '%s' "$ANDROID_UPLOAD_KEYSTORE_BASE64" | base64 --decode > "$RUNNER_TEMP/upload.jks"
+          echo "ANDROID_UPLOAD_KEYSTORE=$RUNNER_TEMP/upload.jks" >> "$GITHUB_ENV"
+
+      - name: Build the app bundle
+        working-directory: android
+        env:
+          ANDROID_UPLOAD_PASSWORD: ${{ secrets.ANDROID_UPLOAD_PASSWORD }}
+          ANDROID_VERSION_CODE: ${{ github.run_number }}
+          ANDROID_VERSION_NAME: ${{ inputs.version-prefix }}.${{ github.run_number }}
+        run: ./gradlew bundleRelease --no-daemon
+
+      - uses: actions/upload-artifact@v7
+        with:
+          name: ${{ inputs.artifact-prefix }}-android-${{ github.run_number }}
+          path: ${{ env.AAB }}
+          if-no-files-found: error
+
+      - name: Let the emulator use KVM
+        if: runner.environment == 'github-hosted'
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+
+      - name: Smoke test on an Android emulator
+        timeout-minutes: 20
+        env:
+          REVIEWER_EMAILS: ${{ secrets.REVIEWER_EMAILS }}
+          REVIEWER_SIGN_IN_CODE: ${{ secrets.REVIEWER_SIGN_IN_CODE }}
+          HOME_TAB: ${{ inputs.home-tab }}
+          REVIEWER: ${{ inputs.reviewer }}
+        run: .machine/bin/android-release smoke --aab "$AAB" --home-tab "$HOME_TAB" --reviewer "$REVIEWER" --out "$RUNNER_TEMP/android-smoke"
+
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: android-smoke-${{ github.run_number }}
+          path: ${{ runner.temp }}/android-smoke
+          if-no-files-found: ignore
+
+      - name: Send to Google Play
+        if: github.ref == 'refs/heads/main'
+        env:
+          PLAY_SERVICE_ACCOUNT: ${{ secrets.PLAY_SERVICE_ACCOUNT }}
+          TRACK: ${{ inputs.track }}
+          STATUS: ${{ inputs.status }}
+        run: .machine/bin/android-release upload --aab "$AAB" --track "$TRACK" --status "$STATUS"

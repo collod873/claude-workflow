@@ -12,7 +12,7 @@ const NAMED = {
   earlierClosing: "I'll know it works when I can",
   followUps: "Follow-ups",
 } as const;
-export const heading = (name: string): RegExp => new RegExp(`^##[ \\t]+${name.replace("'", "[’']")}[ \\t]*(?=\\r?$)`, "m");
+const heading = (name: string): RegExp => new RegExp(`^##[ \\t]+${name.replace("'", "[’']")}[ \\t]*(?=\\r?$)`, "m");
 const WHY = heading(NAMED.why);
 const DONE_WHEN = heading(NAMED.doneWhen);
 const PROBLEM_STATEMENT = heading(NAMED.problem);
@@ -58,7 +58,7 @@ export function matchEnd(found: RegExpMatchArray): number {
   return found.index + whole.length;
 }
 
-export function section(body: string, heading: RegExp): string {
+function section(body: string, heading: RegExp): string {
   const found = heading.exec(body);
   if (found === null) return "";
   const rest = body.slice(matchEnd(found));
