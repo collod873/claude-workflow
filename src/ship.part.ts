@@ -36,8 +36,7 @@ if (command === "issue") {
   appendFileSync(state + "/issue-calls", JSON.stringify(process.argv.slice(3)) + "\\n");
   if (subcommand === "list") {
     const phrase = (process.argv.join(" ").match(/--search "([^"]*)" in:title/) ?? [])[1] ?? "";
-    const open = readFileSync(state + "/open-issues", "utf8").split("\\n").filter(Boolean).map((line) => line.split("\\t"));
-    process.stdout.write(open.filter(([, title]) => title.includes(phrase)).map(([number]) => number + "\\n").join(""));
+    console.log(JSON.stringify(read(state + "/open-issues", []).filter(({ title }) => title.includes(phrase))));
   }
   if (subcommand === "create") console.log("https://github.com/owner/app/issues/4000");
   process.exit(0);
@@ -46,7 +45,9 @@ if (command === "workflow") {
   const head = execFileSync("git", ["ls-remote", "origin", "refs/heads/main"], { encoding: "utf8" }).split(/\\s/)[0];
   appendFileSync(state + "/dispatch-log", head + "\\n");
   const earlier = read(state + "/runs/" + head, []);
-  const planned = read(state + "/plans/" + head, [{ conclusion: "failure" }]);
+  const inTurn = read(state + "/in-turn/" + head, []);
+  const planned = inTurn.length ? [inTurn[0]] : read(state + "/plans/" + head, [{ conclusion: "failure" }]);
+  writeFileSync(state + "/in-turn/" + head, JSON.stringify(inTurn.slice(1)));
   const added = planned.map((plan, at) => ({ id: 9000 + earlier.length + at, event: "workflow_dispatch", conclusion: plan.conclusion }));
   writeFileSync(state + "/runs/" + head, JSON.stringify([...earlier, ...added]));
   process.exit(0);
@@ -87,8 +88,7 @@ export function shipping({ releaseBranch = true } = {}) {
   const { remote, session } = clonedOn(root, "main", ["base"]);
   const state = join(root, "gh-state");
   const waited = join(state, "waited");
-  for (const dir of ["runs", "plans"]) mkdirSync(join(state, dir), { recursive: true });
-  writeFileSync(join(state, "open-issues"), "");
+  for (const dir of ["runs", "plans", "in-turn"]) mkdirSync(join(state, dir), { recursive: true });
   const failedLog = join(state, "failed-log");
   writeFileSync(failedLog, failedCheckLog({ step: "integration", lines: ["PASS src/server/db/index.integration.test.ts", `^[[41m^[[1m ${RED_TEST_LINE.replace("FAIL ", "FAIL ^[[22m^[[49m")}`, "[ELIFECYCLE] Command failed with exit code 1."] }));
   mkdirSync(join(root, "bin"));
@@ -96,7 +96,7 @@ export function shipping({ releaseBranch = true } = {}) {
   const railwayDeploys = join(state, "railway-deploys");
   script(join(root, "bin", "railway"), `[ -f ${JSON.stringify(railwayDeploys)} ] || { echo "No linked project found" >&2; exit 1; }\ncat ${JSON.stringify(railwayDeploys)}\n`);
   script(join(root, "bin", "deploy-wait"), `printf %s "$1" >${JSON.stringify(waited)}\n`);
-  const shipEnv = (extra: Record<string, string>) => ({ PATH: `${join(root, "bin")}:${process.env.PATH}`, SHIP_GH_STATE: state, SHIP_DEPLOY_DEADLINE_SECONDS: "0", GITHUB_REPOSITORY_OWNER: "owner-login", GITHUB_RUN_ID: "", GITHUB_EVENT_NAME: "", ...extra });
+  const shipEnv = (extra: Record<string, string>) => ({ PATH: `${join(root, "bin")}:${process.env.PATH}`, SHIP_GH_STATE: state, SHIP_DEPLOY_DEADLINE_SECONDS: "0", SHIP_POLL_SECONDS: "0", GITHUB_OUTPUT: join(state, "outputs"), GITHUB_RUN_ID: "", GITHUB_EVENT_NAME: "", ...extra });
   const recorded = (name: string) => (existsSync(join(state, name)) ? readFileSync(join(state, name), "utf8").trim().split("\n") : []);
   const land = (name: string, runs: ShipRun[] | null, file = name): string => {
     plant(session, file, name);
@@ -113,10 +113,11 @@ export function shipping({ releaseBranch = true } = {}) {
     live,
     land,
     fullCheckWillBe: (sha: string, ...conclusions: (string | null)[]) => writeFileSync(join(state, "plans", sha), JSON.stringify(conclusions.map((conclusion) => ({ conclusion })))),
+    nextFullChecksWillBe: (sha: string, ...conclusions: string[]) => writeFileSync(join(state, "in-turn", sha), JSON.stringify(conclusions.map((conclusion) => ({ conclusion })))),
     railwayDeployed: (...deploys: { status: string; commitHash: string }[]) =>
       writeFileSync(railwayDeploys, JSON.stringify(deploys.map(({ status, commitHash }) => ({ status, meta: { commitHash } })))),
     fullCheckLogIs: (log: string) => writeFileSync(failedLog, log),
-    openIssues: (...open: { number: number; title: string }[]) => writeFileSync(join(state, "open-issues"), open.map(({ number, title }) => `${number}\t${title}\n`).join("")),
+    openIssues: (...open: { number: number; title: string; createdAt?: string; labels?: { name: string }[] }[]) => writeFileSync(join(state, "open-issues"), JSON.stringify(open.map((issue) => ({ createdAt: new Date().toISOString(), labels: [], ...issue })))),
     shipDispatchedAt: (createdAt: string) => writeFileSync(join(state, "ship-dispatches"), JSON.stringify([{ created_at: createdAt, event: "workflow_dispatch" }])),
     run: (args: string[] = [], extra: Record<string, string> = {}) => execute(join(BIN, "ship"), session, shipEnv(extra), args),
     runAsync: (args: string[] = [], extra: Record<string, string> = {}) =>
@@ -131,6 +132,7 @@ export function shipping({ releaseBranch = true } = {}) {
     release: () => git(remote, "rev-parse", "release"),
     waitedOn: () => (existsSync(waited) ? readFileSync(waited, "utf8") : undefined),
     dispatched: () => recorded("dispatch-log").filter(Boolean),
+    toBuild: () => recorded("outputs").findLast((line) => line.startsWith("to-build="))?.slice("to-build=".length).split(" ") ?? [],
     issues: () => recorded("issue-calls").filter(Boolean).map((line) => JSON.parse(line) as string[]),
   };
 }

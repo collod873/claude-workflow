@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { FULL_CHECK_PASSED, RED_TEST_LINE, failedCheckLog, servingProduction, shipping } from "./ship.part.ts";
+import { bugRefusals } from "./ticket-shape.ts";
 
 async function shippingApp() {
   const app = shipping();
@@ -43,7 +44,7 @@ describe("bin/ship moves production by pushing a commit that passed the full che
     expect(dispatched()).toEqual([]);
   });
 
-  it("holds the ship and files a bug naming the failing tests, the merges since production, and the owner when the full check on the tip is red", async () => {
+  it("holds the ship and files a bug naming the failing tests and the merges since production when the full check on the tip is red", async () => {
     const { land, ship, release, live, issues, waitedOn } = await shippingApp();
     land("older", FULL_CHECK_PASSED);
     const tip = land("tip", null);
@@ -58,7 +59,6 @@ describe("bin/ship moves production by pushing a commit that passed the full che
     expect(created).toContain(RED_TEST_LINE);
     expect(created).toContain("older");
     expect(created).toContain("tip");
-    expect(created).toContain("@owner-login");
   });
 
   it("names a red build step that ran no tests, with its last lines, and never says its log names none", async () => {
@@ -123,14 +123,16 @@ describe("bin/ship moves production by pushing a commit that passed the full che
     expect(created.at(-1)?.length).toBeLessThan(65_536);
   });
 
-  it("comments on the open held-ship issue instead of filing another", async () => {
+  it("comments on the open held-ship issue whatever commit it named, so one hold stays one issue until production moves", async () => {
     const { land, ship, issues, openIssues } = await shippingApp();
-    const tip = land("tip", null);
-    openIssues({ number: 2501, title: `Ship held: the full check is red on ${tip.slice(0, 7)}` });
+    land("tip", null);
+    openIssues({ number: 2501, title: "Ship held: the full check is red on a80ab4a" });
 
     expect((await ship("--daily")).status).toBe(1);
-    expect(issues().some(([command]) => command === "create")).toBe(false);
-    expect(issues().find(([command]) => command === "comment")).toContain("2501");
+    expect(issues().some(([command]) => command === "create" || command === "close")).toBe(false);
+    const comment = issues().find(([command]) => command === "comment");
+    expect(comment).toContain("2501");
+    expect(comment?.join(" ")).toContain(RED_TEST_LINE);
   });
 
   it("quotes a build error and its cause stack that sit above a long tail of warnings, so the failing file and line reach the issue", async () => {
@@ -154,22 +156,6 @@ describe("bin/ship moves production by pushing a commit that passed the full che
     expect(created).toContain("src/features/accounting/server/separation.ts:35:10");
     expect(created).toContain("[ELIFECYCLE] Command failed with exit code 1.");
     expect(created).toContain("warned-79.ts");
-  });
-
-  it("closes the open held-ship issues a new one supersedes, linking it, and leaves other issues open", async () => {
-    const { land, ship, issues, openIssues } = await shippingApp();
-    land("tip", null);
-    openIssues(
-      { number: 3198, title: "Ship held: the full check is red on a80ab4a" },
-      { number: 3300, title: "Ship held: the full check did not finish on d06873a" },
-      { number: 2495, title: "Production deploy of 1423e3e failed" },
-    );
-
-    expect((await ship("--daily")).status).toBe(1);
-
-    const closed = issues().filter(([command]) => command === "close");
-    expect(closed.map(([, number]) => number)).toEqual(["3198", "3300"]);
-    expect(closed.every((call) => call.join(" ").includes("https://github.com/owner/app/issues/4000"))).toBe(true);
   });
 
   it("refuses when the full check is red, and production stays put", async () => {
@@ -205,7 +191,7 @@ describe("bin/ship --daily waits for production's /api/health to report the rele
 
     expect(shipped.status).toBe(0);
     expect(release()).toBe(green);
-    expect(issues()).toEqual([]);
+    expect(issues().some(([command]) => command === "create")).toBe(false);
   });
 
   it("fails and files an issue when production never reports the shipped build", async () => {
@@ -217,9 +203,8 @@ describe("bin/ship --daily waits for production's /api/health to report the rele
     expect(shipped.status).toBe(1);
     expect(release()).toBe(green);
     const created = issues().find(([command]) => command === "create");
-    expect(created).toContain(`Production deploy of ${green.slice(0, 7)} failed`);
+    expect(created).toContain(`Ship held: production never served ${green.slice(0, 7)}`);
     expect(created?.join(" ")).toContain(live.slice(0, 7));
-    expect(created?.join(" ")).toContain("@owner-login");
   });
 
   it("still fails with nothing to ship when production is behind release", async () => {
@@ -232,17 +217,135 @@ describe("bin/ship --daily waits for production's /api/health to report the rele
     const stale = await ship("--daily");
 
     expect(stale.status).toBe(1);
-    expect(issues().find(([command]) => command === "create")).toContain(`Production deploy of ${green.slice(0, 7)} failed`);
+    expect(issues().find(([command]) => command === "create")).toContain(`Ship held: production never served ${green.slice(0, 7)}`);
   });
 
-  it("comments on the open deploy issue instead of filing another", async () => {
+  it("comments a failed deploy on the open held-ship issue, since the session fixing that one is still at it", async () => {
     const { land, ship, issues, openIssues } = await shippingApp();
-    const green = land("green", FULL_CHECK_PASSED);
-    openIssues({ number: 2495, title: `Production deploy of ${green.slice(0, 7)} failed` });
+    land("green", FULL_CHECK_PASSED);
+    openIssues({ number: 2495, title: "Ship held: the full check is red on a80ab4a" });
 
     expect((await ship("--daily")).status).toBe(1);
     expect(issues().some(([command]) => command === "create")).toBe(false);
     expect(issues().find(([command]) => command === "comment")).toContain("2495");
+  });
+});
+
+describe("bin/ship --daily hands a held ship to a builder and closes it only once production serves main", () => {
+  it("names the issue it filed as one to build, in a bug's shape", async () => {
+    const { land, ship, issues, toBuild } = await shippingApp();
+    land("tip", null);
+
+    expect((await ship("--daily")).status).toBe(1);
+
+    expect(toBuild()).toEqual(["4000"]);
+    expect(bugRefusals(issues().find(([command]) => command === "create")?.at(-1) ?? "")).toEqual([]);
+  });
+
+  it("names an open held-ship issue a hand ship left behind as one to build", async () => {
+    const { land, ship, openIssues, toBuild } = await shippingApp();
+    land("tip", null);
+    openIssues({ number: 2501, title: "Ship held: the full check is red on a80ab4a" });
+
+    expect((await ship("--daily")).status).toBe(1);
+    expect(toBuild()).toEqual(["2501"]);
+  });
+
+  it.each([
+    { hours: 1, labels: [{ name: "ticket" }], called: false },
+    { hours: 4, labels: [{ name: "ticket" }], called: true },
+    { hours: 30, labels: [], called: false },
+  ])("calls the owner only once a hold has outlasted the session that took it: $hours hours old, labelled $labels", async ({ hours, labels, called }) => {
+    const { land, ship, issues, openIssues } = await shippingApp();
+    land("tip", null);
+    openIssues({ number: 2501, title: "Ship held: the full check is red on a80ab4a", labels, createdAt: new Date(Date.now() - hours * 3_600_000).toISOString() });
+
+    expect((await ship("--daily")).status).toBe(1);
+    expect(issues().find(([command]) => command === "comment")?.at(-1)?.includes("@collod873")).toBe(called);
+  });
+
+  it("hands nothing over for a ship started by hand, whose session is there to fix it", async () => {
+    const { land, ship, issues, toBuild } = await shippingApp();
+    land("tip", null);
+
+    expect((await ship()).status).toBe(1);
+    expect(issues().some(([command]) => command === "create")).toBe(true);
+    expect(toBuild()).toEqual([]);
+  });
+
+  it.each([["--daily"], []])("closes every open held-ship issue once production serves main, run with %j", async (...args: string[]) => {
+    const { land, ship, production, issues, openIssues } = await shippingApp();
+    production.build = land("green", FULL_CHECK_PASSED);
+    openIssues({ number: 3440, title: "Ship held: the full check is red on c54ef89" }, { number: 3441, title: "Something else" });
+
+    expect((await ship(...args)).status).toBe(0);
+    expect(issues().filter(([command]) => command === "close").map(([, number]) => number)).toEqual(["3440"]);
+  });
+
+  it("leaves a held-ship issue open while production sits on a rollback", async () => {
+    const { land, ship, live, issues, openIssues } = await shippingApp();
+    land("bad", FULL_CHECK_PASSED);
+    expect((await ship()).status).toBe(0);
+    openIssues({ number: 3440, title: "Ship held: the full check is red on c54ef89" });
+
+    expect((await ship("--to", live)).status).toBe(0);
+    expect((await ship("--daily")).status).toBe(0);
+    expect(issues().some(([command]) => command === "close")).toBe(false);
+  });
+
+  it("leaves a held-ship issue open when production never serves the commit it moved to", async () => {
+    const { land, ship, issues, openIssues } = await shippingApp();
+    land("green", FULL_CHECK_PASSED);
+    openIssues({ number: 3440, title: "Ship held: the full check is red on c54ef89" });
+
+    expect((await ship("--daily")).status).toBe(1);
+    expect(issues().some(([command]) => command === "close")).toBe(false);
+  });
+});
+
+describe("bin/ship --daily gives a red full check one more try, so a flaky test holds no production", () => {
+  it("ships when the second try passes, and files what went red the first time as a bug to build", async () => {
+    const { land, ship, production, release, dispatched, issues, toBuild, nextFullChecksWillBe } = await shippingApp();
+    const tip = land("tip", null);
+    nextFullChecksWillBe(tip, "failure", "success");
+    production.build = tip;
+
+    const shipped = await ship("--daily");
+
+    expect(shipped.status, shipped.stderr).toBe(0);
+    expect(release()).toBe(tip);
+    expect(dispatched()).toEqual([tip, tip]);
+    const created = issues().find(([command]) => command === "create");
+    expect(created).toContain("Flaky in the ship's full check: integration");
+    expect(created?.at(-1)).toContain(RED_TEST_LINE);
+    expect(bugRefusals(created?.at(-1) ?? "")).toEqual([]);
+    expect(toBuild()).toEqual(["4000"]);
+  });
+
+  it("holds after a second red, having tried twice and no more", async () => {
+    const { land, ship, release, live, dispatched } = await shippingApp();
+    const tip = land("tip", null);
+
+    expect((await ship("--daily")).status).toBe(1);
+    expect(release()).toBe(live);
+    expect(dispatched()).toEqual([tip, tip]);
+  });
+
+  it("holds for the first red when the second try is cancelled, since that proved nothing", async () => {
+    const { land, ship, issues, nextFullChecksWillBe } = await shippingApp();
+    const tip = land("tip", null);
+    nextFullChecksWillBe(tip, "failure", "cancelled");
+
+    expect((await ship("--daily")).status).toBe(1);
+    expect(issues().find(([command]) => command === "create")?.join(" ")).toContain(`Ship held: the full check is red on ${tip.slice(0, 7)}`);
+  });
+
+  it("tries a hand ship once, since someone is there to read the red", async () => {
+    const { land, ship, dispatched } = await shippingApp();
+    const tip = land("tip", null);
+
+    expect((await ship()).status).toBe(1);
+    expect(dispatched()).toEqual([tip]);
   });
 });
 
@@ -367,23 +470,32 @@ describe("bin/ship takes only a full check started by ship's own dispatch as the
     expect(dispatched()).toEqual([]);
   });
 
-  it("holds nothing and files no bug when the full check ends cancelled, since another CI run took its place", async () => {
+  it("tells a hand ship its full check was cancelled, and files nothing, since another CI run took its place", async () => {
     const { land, ship, release, live, fullCheckWillBe, issues } = await shippingApp();
-    const tip = land("tip", null);
-    fullCheckWillBe(tip, "cancelled");
+    fullCheckWillBe(land("tip", null), "cancelled");
 
-    const shipped = await ship("--daily");
+    const shipped = await ship();
 
     expect(shipped.status).toBe(1);
     expect(shipped.stderr).toContain("cancelled");
-    expect(shipped.stderr).not.toContain("Ship held");
     expect(issues()).toEqual([]);
+    expect(release()).toBe(live);
+  });
+
+  it("files a hold when the daily run's full check is cancelled twice, so no held production goes unsaid", async () => {
+    const { land, ship, release, live, fullCheckWillBe, issues, toBuild } = await shippingApp();
+    const tip = land("tip", null);
+    fullCheckWillBe(tip, "cancelled");
+
+    expect((await ship("--daily")).status).toBe(1);
+    expect(issues().find(([command]) => command === "create")).toContain(`Ship held: the full check did not finish on ${tip.slice(0, 7)}`);
+    expect(toBuild()).toEqual(["4000"]);
     expect(release()).toBe(live);
   });
 });
 
 describe("bin/ship --daily files an issue when the full check is still waiting in the check queue at its deadline, as it does for a failed deploy", () => {
-  it("files one naming the commit, production's build, the owner and the run, and holds production", async () => {
+  it("files one naming the commit, production's build and the run, and holds production", async () => {
     const { land, shipWithoutWaiting, release, live, fullCheckWillBe, issues } = await shippingApp();
     const tip = land("tip", null);
     fullCheckWillBe(tip, null);
@@ -394,9 +506,8 @@ describe("bin/ship --daily files an issue when the full check is still waiting i
     expect(held.stderr).toContain(`Ship held: the full check did not finish on ${tip.slice(0, 7)}`);
     expect(held.stderr).toContain("Filed:");
     const created = issues().find(([command]) => command === "create")?.join(" ");
-    expect(created).toContain("did not finish in 0 minutes");
+    expect(created).toContain("ran past 0 minutes");
     expect(created).toContain(live.slice(0, 7));
-    expect(created).toContain("@owner-login");
     expect(created).toContain("a hand run of ship --daily");
     expect(release()).toBe(live);
   });

@@ -65,14 +65,14 @@ _Avoid_: onboard, install, register
 
 **Ship**:
 `bin/ship`, run from an app's checkout, moves its production by pushing a commit to the
-`release` branch its host deploys, once a full check that CI's own dispatch ran has passed on that
-commit; a push or pull request run never counts. A red check, or one still waiting at its deadline,
-holds the ship and files a "Ship held" bug. Each app carries a **ship caller file**: its once-a-day
+`release` branch its host deploys, once a full check that CI's own dispatch ran has passed on it,
+never a push or pull request run's. A red check, or one still waiting at its deadline,
+holds the ship and files a "Ship held" bug, one per hold, closed once production serves main. The daily run
+retries a red once and labels its bugs, a flake's too, `ticket`. Each app carries a **ship caller file**: its once-a-day
 cron and `health-url`, calling `ship.yml` here. The **ship
 clock**, `bin/ship-clock` run once on the PC, turns each caller's cron into a systemd timer that
-dispatches it on time, caught up at boot when the PC was off: GitHub fires this account's schedules
-hours late, so a late GitHub run ships only when no dispatched Ship ran in the last 20 hours. `bin/enrol`
-does not write it: both differ per app, and not all deploys from `release`. No app keeps a copy of the code (ADR-0004).
+dispatches it on time, caught up at boot: GitHub fires this account's schedules
+hours late, so its run ships only when no dispatched Ship ran in the last 20 hours. No app keeps a copy of the code (ADR-0004).
 _Avoid_: deploy script, promote, release job
 
 **PC runner**:

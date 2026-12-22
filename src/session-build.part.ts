@@ -6,7 +6,7 @@ import { declarePart } from "./part-files.ts";
 export const SESSION_ID = "ab12cd34";
 export const EARLIER_ID = "ee11ee11";
 
-export function sessionBuilding({ stateBefore = "OPEN", stateAfter = "CLOSED", answers = ["working", "done"], checkedOut = true, under = "Claude Projects", earlier = false, deadline }: { stateBefore?: string; stateAfter?: string; answers?: string[]; checkedOut?: boolean; under?: "Claude Projects" | ".agents"; earlier?: boolean; deadline?: number } = {}) {
+export function sessionBuilding({ stateBefore = "OPEN", stateAfter = "CLOSED", answers = ["working", "done"], checkedOut = true, under = "Claude Projects", earlier = false, deadline, closedAtPoll = answers.length, closedBy = "User", idle }: { stateBefore?: string; stateAfter?: string; answers?: string[]; checkedOut?: boolean; under?: "Claude Projects" | ".agents"; earlier?: boolean; deadline?: number; closedAtPoll?: number; closedBy?: "User" | "Bot" | "unread"; idle?: number } = {}) {
   const root = scratch("session-build-");
   const home = join(root, "home");
   const checkout = join(home, under, "mezz-checkout");
@@ -19,14 +19,14 @@ export function sessionBuilding({ stateBefore = "OPEN", stateAfter = "CLOSED", a
     git(dir, "init", "--quiet");
     git(dir, "remote", "add", "origin", origin);
   }
-  script(join(root, "bin", "gh"), `if [[ $1 == issue && $2 == view ]]; then cat "${state}"; exit 0; fi\nif [[ $1 == issue && $2 == comment ]]; then printf '%s\\n' "$@" >>"${join(root, "comments")}"; exit 0; fi\nexit 1\n`);
+  script(join(root, "bin", "gh"), `if [[ $1 == issue && $2 == view ]]; then cat "${state}"; exit 0; fi\nif [[ $1 == api ]]; then ${closedBy === "unread" ? "exit 1" : `echo ${closedBy}; exit 0`}; fi\nif [[ $1 == issue && $2 == comment ]]; then printf '%s\\n' "$@" >>"${join(root, "comments")}"; exit 0; fi\nexit 1\n`);
   script(join(root, "bin", "claude-session"), `[[ $1 == new ]] || exit 1\nprintf '%s\\n' "$PWD" >"${join(root, "worktree-from")}"\nmkdir -p "$PWD/.claude/worktrees/$2"\nprintf '%s\\n' "$PWD/.claude/worktrees/$2"\n`);
   script(
     join(root, "bin", "claude"),
     [
       "case $1 in",
       `  --bg) printf '%s\\n' "$PWD" "\${GH_TOKEN-unset}" "\${GITHUB_ACTIONS-unset}" "$@" >"${join(root, "claude-call")}"; printf 'Starting background service\\nbackgrounded · ${SESSION_ID} · name\\n' ;;`,
-      `  agents) [[ -e "${join(root, "claude-call")}" ]] || { printf '%s\\n' '${earlierList}'; exit 0; }; answers=(${answers.join(" ")}); polls=$(cat "${join(root, "polls")}" 2>/dev/null || echo 0); echo $((polls + 1)) >"${join(root, "polls")}"; answer=\${answers[polls]:-\${answers[-1]}}; [[ $answer == fail ]] && exit 1; (( polls + 1 >= \${#answers[@]} )) && printf '%s\\n' '${stateAfter}' >"${state}"; [[ $answer == gone ]] && { printf '%s\\n' '[{"id":"zz99zz99","status":"busy","state":"working"}]'; exit 0; }; [[ $answer == */* ]] || answer=busy/$answer; printf '[{"id":"zz99zz99","status":"busy","state":"working"},{"id":"${SESSION_ID}","status":"%s","state":"%s"}]\\n' "\${answer%%/*}" "\${answer#*/}" ;;`,
+      `  agents) [[ -e "${join(root, "claude-call")}" ]] || { printf '%s\\n' '${earlierList}'; exit 0; }; answers=(${answers.join(" ")}); polls=$(cat "${join(root, "polls")}" 2>/dev/null || echo 0); echo $((polls + 1)) >"${join(root, "polls")}"; answer=\${answers[polls]:-\${answers[-1]}}; [[ $answer == fail ]] && exit 1; (( polls + 1 >= ${closedAtPoll} )) && printf '%s\\n' '${stateAfter}' >"${state}"; [[ $answer == gone ]] && { printf '%s\\n' '[{"id":"zz99zz99","status":"busy","state":"working"}]'; exit 0; }; [[ $answer == */* ]] || answer=busy/$answer; printf '[{"id":"zz99zz99","status":"busy","state":"working"},{"id":"${SESSION_ID}","status":"%s","state":"%s"}]\\n' "\${answer%%/*}" "\${answer#*/}" ;;`,
       `  stop) printf '%s\\n' "$2" >>"${join(root, "stopped")}" ;;`,
       "esac",
       "",
@@ -44,7 +44,8 @@ export function sessionBuilding({ stateBefore = "OPEN", stateAfter = "CLOSED", a
     window: () => linesIn(join(root, "window")),
     stopped: () => linesIn(join(root, "stopped")),
     comments: () => linesIn(join(root, "comments")),
-    run: () => execute(join(BIN, "session-build"), root, { PATH: `${join(root, "bin")}:${process.env.PATH}`, HOME: home, GH_REPO: "collod873/Mezzanine", GH_TOKEN: "app-token", GITHUB_ACTIONS: "true", ...(deadline === undefined ? {} : { SESSION_BUILD_DEADLINE: String(deadline) }) }, ["902"]),
+    polls: () => Number(linesIn(join(root, "polls"))[0]),
+    run: () => execute(join(BIN, "session-build"), root, { PATH: `${join(root, "bin")}:${process.env.PATH}`, HOME: home, GH_REPO: "collod873/Mezzanine", GH_TOKEN: "app-token", GITHUB_ACTIONS: "true", ...(deadline === undefined ? {} : { SESSION_BUILD_DEADLINE: String(deadline) }), ...(idle === undefined ? {} : { SESSION_BUILD_IDLE: String(idle) }) }, ["902"]),
   };
 }
 

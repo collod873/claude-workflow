@@ -1,19 +1,22 @@
 import { spawnSync } from "node:child_process";
+import { appendFileSync } from "node:fs";
 import { dispatchedSince, onGitHubSchedule } from "./dispatched.ts";
 import { gh } from "./post.ts";
+import { OWNER, TICKET } from "./spelled.ts";
 
 const MIGRATIONS = "src/server/db/migrations/*.sql";
 const HOLD = "refs/tags/release-hold";
 const HEALTH = process.env.SHIP_HEALTH_URL ?? "";
 const SERVICE = process.env.SHIP_SERVICE ?? "web";
 const DEPLOY_DEADLINE_SECONDS = Number(process.env.SHIP_DEPLOY_DEADLINE_SECONDS ?? 1800);
-const POLL_SECONDS = 15;
+const POLL_SECONDS = Number(process.env.SHIP_POLL_SECONDS ?? 15);
 const CI_WORKFLOW = "ci.yml";
 const CHECK_DEADLINE_SECONDS = Number(process.env.SHIP_CHECK_DEADLINE_SECONDS ?? 3600);
 const SHOWN_LINES = 30;
 const SHIP_WORKFLOW = "ship.yml";
 const DISPATCH_COVERS_HOURS = 20;
 const HELD_TITLE = "Ship held:";
+const SESSION_BUILD_HOURS = 3;
 
 const USAGE = `ship: put main's newest green commit on production by moving the release branch Railway deploys.
 When origin has no release branch yet, ship starts it at the commit production serves (from
@@ -21,13 +24,16 @@ SHIP_HEALTH_URL's build, else Railway's newest successful deploy of SHIP_SERVICE
 
   ship                 ship main's newest commit once the full check, integration suite included, has
                        passed on it (only a hand-started CI run counts, never a pull-request or push run; one is started when none has), then wait for its deploy; a red
-                       holds the ship, production stays put and a bug is filed that closes the held ones it supersedes
+                       holds the ship, production stays put and a "Ship held" bug is filed, or commented on when
+                       one is open; once production serves main, ship closes every open one
   ship --to <commit>   ship that commit; one older than production is a rollback, and the migrations
                        it leaves behind stay applied, so they are named
   ship --daily         the scheduled run: stays put after a rollback until someone ships forward by
                        hand, then waits up to 30 minutes for production's /api/health to report the
-                       release commit, even when nothing new shipped; when it never does, it fails
-                       and opens an issue (or comments on the open one) for the repo owner
+                       release commit, even when nothing new shipped; when it never does, the ship is
+                       held. A red check gets one more try: green ships, and what was red first is filed
+                       as a flaky bug. ship.yml labels every bug it files or comments on, so a builder
+                       fixes it and dispatches the workflow again
 
 Merging to main deploys nothing. Production moves only here, and once a day from the app's
 .github/workflows/ship.yml, which passes SHIP_HEALTH_URL. The PC's ship-clock dispatches that
@@ -45,6 +51,7 @@ interface FullCheck {
   passed: boolean;
   cancelled?: boolean;
   runId?: number;
+  flakedRunId?: number | undefined;
 }
 
 function die(message: string): never {
@@ -114,16 +121,31 @@ function remoteMainHead(): string {
   return git("ls-remote", "origin", "refs/heads/main").split(/\s/)[0] ?? "";
 }
 
-function reportUnfinishedCheck(sha: string, live: string): never {
-  const title = `${HELD_TITLE} the full check did not finish on ${sha.slice(0, 7)}`;
-  const body = [
-    owner(),
-    `The full check on ${sha.slice(0, 7)} did not finish in ${CHECK_DEADLINE_SECONDS / 60} minutes, so production stays on ${live.slice(0, 7)}.`,
-    `Full checks take turns on the runner, so it may be waiting behind another app's, and CI cancels a dispatch when another starts on the same ref. Run ship once the queue has cleared. Found by ${runUrl()}.`,
-  ]
-    .filter(Boolean)
-    .join("\n\n");
-  return die(`✗ ship: ${title}. Filed: ${fileHeld(title, body)}`);
+function holdForUnfinishedCheck(sha: string, live: string): never {
+  return holdShip(`the full check did not finish on ${sha.slice(0, 7)}`, [
+    `> The full check on ${sha.slice(0, 7)} did not finish: it ran past ${CHECK_DEADLINE_SECONDS / 60} minutes, or another CI run cancelled it. Production stays on ${live.slice(0, 7)}.`,
+    `Full checks take turns on the runner, so it may be waiting behind another app's, and CI cancels a dispatch when another starts on the same ref. Found by ${runUrl()}.`,
+  ]);
+}
+
+async function startedFullCheck(sha: string): Promise<FullCheck | undefined> {
+  const already = new Set(ciRuns(sha).map((ciRun) => ciRun.id));
+  const started = gh(["workflow", "run", CI_WORKFLOW, "--ref", "main"]);
+  if (started.status !== 0) die(`✗ ship: could not start the full check for ${sha.slice(0, 7)}.\n${started.stderr.trim()}`);
+  const deadline = Date.now() + CHECK_DEADLINE_SECONDS * 1000;
+  for (;;) {
+    const finished = ciRuns(sha).find((ciRun) => !already.has(ciRun.id) && ciRun.conclusion);
+    if (finished) return { passed: finished.conclusion === "success", cancelled: finished.conclusion === "cancelled", runId: finished.id };
+    if (Date.now() >= deadline) return undefined;
+    await pause(POLL_SECONDS);
+  }
+}
+
+async function triedAgain(sha: string, first: FullCheck): Promise<FullCheck> {
+  if (remoteMainHead() !== sha) return first;
+  const second = await startedFullCheck(sha);
+  if (second?.passed) return { ...second, flakedRunId: first.cancelled ? undefined : first.runId };
+  return second && first.cancelled ? second : first;
 }
 
 async function fullCheckOf(sha: string, live: string): Promise<FullCheck> {
@@ -134,45 +156,70 @@ async function fullCheckOf(sha: string, live: string): Promise<FullCheck> {
       `✗ ship: ${sha.slice(0, 7)} is not main's head (${mainHead.slice(0, 7)}), and a full check can only be started on main's head, so none can cover it. Run ship again to ship main's head, or wait for a full check to pass on ${sha.slice(0, 7)}. Production stays put.`,
     );
   }
-  const already = new Set(ciRuns(sha).map((ciRun) => ciRun.id));
-  const started = gh(["workflow", "run", CI_WORKFLOW, "--ref", "main"]);
-  if (started.status !== 0) die(`✗ ship: could not start the full check for ${sha.slice(0, 7)}.\n${started.stderr.trim()}`);
-  const deadline = Date.now() + CHECK_DEADLINE_SECONDS * 1000;
-  for (;;) {
-    const finished = ciRuns(sha).find((ciRun) => !already.has(ciRun.id) && ciRun.conclusion);
-    if (finished) return { passed: finished.conclusion === "success", cancelled: finished.conclusion === "cancelled", runId: finished.id };
-    if (Date.now() >= deadline) {
-      if (daily) reportUnfinishedCheck(sha, live);
-      die(`✗ ship: the full check for ${sha.slice(0, 7)} did not finish in ${CHECK_DEADLINE_SECONDS / 60} minutes, so production stays put.`);
-    }
-    await pause(POLL_SECONDS);
-  }
+  const first = await startedFullCheck(sha);
+  if (first) return daily && !first.passed ? triedAgain(sha, first) : first;
+  if (daily) holdForUnfinishedCheck(sha, live);
+  return die(`✗ ship: the full check for ${sha.slice(0, 7)} did not finish in ${CHECK_DEADLINE_SECONDS / 60} minutes, so production stays put.`);
 }
 
-function fileOrComment(title: string, body: string): string {
-  const open = gh(["issue", "list", "--state", "open", "--search", `"${title}" in:title`, "--json", "number", "--jq", ".[].number"]);
-  if (open.status !== 0) die(`✗ ship: ${title}, and listing issues failed.\n${open.stderr.trim()}`);
-  const existing = open.stdout.trim().split("\n")[0];
-  const filed = existing ? gh(["issue", "comment", existing, "--body", body]) : gh(["issue", "create", "--title", title, "--body", body]);
+interface OpenIssue {
+  number: number;
+  title: string;
+  createdAt: string;
+  labels: { name: string }[];
+}
+
+function openIssuesTitled(opening: string): OpenIssue[] {
+  const open = gh(["issue", "list", "--state", "open", "--search", `"${opening}" in:title`, "--json", "number,title,createdAt,labels"]);
+  if (open.status !== 0) die(`✗ ship: listing the open "${opening}" issues failed.\n${open.stderr.trim()}`);
+  return (JSON.parse(open.stdout) as OpenIssue[]).filter(({ title }) => title.startsWith(opening));
+}
+
+const outlastedItsSession = ({ createdAt, labels }: OpenIssue) => labels.some(({ name }) => name === TICKET) && Date.now() - Date.parse(createdAt) > SESSION_BUILD_HOURS * 3_600_000;
+
+const ownerCalled = (why: string) => `@${OWNER} this is still held, and the session that took it is past its ${SESSION_BUILD_HOURS} hours, so it needs you.\n\n${why}`;
+
+const toBuild: string[] = [];
+
+function handToBuilder(issue: string): void {
+  if (!daily || !process.env.GITHUB_OUTPUT) return;
+  toBuild.push(issue);
+  appendFileSync(process.env.GITHUB_OUTPUT, `to-build=${toBuild.join(" ")}\n`);
+}
+
+function fileBug({ openAs, title, why, doneWhen }: { openAs: string; title: string; why: string; doneWhen: string }): string {
+  const [existing] = openIssuesTitled(openAs);
+  const filed = existing ? gh(["issue", "comment", String(existing.number), "--body", outlastedItsSession(existing) ? ownerCalled(why) : why]) : gh(["issue", "create", "--title", title, "--body", `## Why\n\n${why}\n\n## Done when\n\n${doneWhen}`]);
   if (filed.status !== 0) die(`✗ ship: ${title}, and filing it failed.\n${filed.stderr.trim()}`);
-  return filed.stdout.trim() || `#${existing}`;
+  const link = filed.stdout.trim() || `#${existing?.number}`;
+  const issue = existing ? String(existing.number) : /issues\/(\d+)/.exec(link)?.[1];
+  if (issue === undefined) die(`✗ ship: ${title}, and gh named no issue it filed: ${link}`);
+  handToBuilder(issue);
+  return link;
 }
 
-function fileHeld(title: string, body: string): string {
-  const filed = fileOrComment(title, body);
-  const filedNumber = /(?:issues\/|#)(\d+)/.exec(filed)?.[1];
-  const open = gh(["issue", "list", "--state", "open", "--search", `"${HELD_TITLE}" in:title`, "--json", "number,title", "--jq", `.[] | select(.title | startswith("${HELD_TITLE}")) | .number`]);
-  if (open.status !== 0) die(`✗ ship: ${title}. Filed: ${filed}, and listing the held issues it supersedes failed.\n${open.stderr.trim()}`);
-  for (const superseded of open.stdout.split("\n").filter((number) => number && number !== filedNumber)) {
-    const closed = gh(["issue", "close", superseded, "--comment", `Superseded by ${filed}, the newest held ship.`]);
-    if (closed.status !== 0) die(`✗ ship: ${title}. Filed: ${filed}, and closing #${superseded}, which it supersedes, failed.\n${closed.stderr.trim()}`);
+const HELD_DONE_WHEN = `- Production serves a commit of main that passed the whole full check. The ship closes this issue itself once it sees that, so leave it open and let commits say \`Refs\`, never \`Closes\`.
+- The same mistake is gone from the rest of this app.
+
+Get production moving first, then stop the repeat:
+
+1. Land the smallest change that ends the cause, wherever it is: this app, the runner, a shared tool. A test changes only when it expects behavior someone changed on purpose; weakening one to get it green ships the bug.
+2. Dispatch the ship and wait for that run: \`gh workflow run ${SHIP_WORKFLOW}\`. It leaves a rollback alone, which \`ship\` by hand does not. Red again, it comments here what is red now: fix that the same way, on this issue, until production moves.
+3. Production is live and this issue is closed: now fix the same mistake wherever else this app makes it, and land that.
+4. Read the closed "Ship held" issues of every app (\`gh search issues --owner @me "${HELD_TITLE}" in:title --state closed\`). When this kind of red held a ship before, file one build with \`file-issue\`, in the repo that owns it, for a guard that catches the kind before the ship. One that would slow every landing is filed as an \`idea\` instead, for the owner to decide.
+
+Only money, a login nobody but the owner has, or a real product decision goes to the owner: @mention him here with one yes or no question and your pick.`;
+
+function holdShip(what: string, why: string[]): never {
+  const title = `${HELD_TITLE} ${what}`;
+  return die(`✗ ship: ${title}. Filed: ${fileBug({ openAs: HELD_TITLE, title, why: why.join("\n\n"), doneWhen: HELD_DONE_WHEN })}`);
+}
+
+function closeHolds(live: string): void {
+  for (const { number } of openIssuesTitled(HELD_TITLE)) {
+    const closed = gh(["issue", "close", String(number), "--comment", `Production serves ${live.slice(0, 7)}, main's newest commit when it shipped, so the ship is no longer held.`]);
+    if (closed.status !== 0) die(`✗ ship: production serves ${live.slice(0, 7)}, but closing #${number}, which it ends, failed.\n${closed.stderr.trim()}`);
   }
-  return filed;
-}
-
-function owner(): string {
-  const login = process.env.GITHUB_REPOSITORY_OWNER;
-  return login ? `@${login}` : "";
 }
 
 const RED_OUTCOMES = new Set(["red", "overdue", "killed", "left"]);
@@ -232,30 +279,37 @@ function fenced(lines: string[]): string {
   return ["```", ...lines, "```"].join("\n");
 }
 
-function whyRed(runId: number | undefined): string {
+interface Red {
+  steps: string[];
+  shown: string;
+}
+
+function redOf(runId: number | undefined): Red {
   const { lines, unread } = failedLog(runId);
-  if (unread) return `Its log could not be read: ${unread}.`;
+  if (unread) return { steps: [], shown: `> Its log could not be read: ${unread}.` };
   const steps = redSteps(lines);
   const failingTests = [...new Set(lines.filter((line) => /\bFAIL\b|✗|×/.test(line)).map((line) => line.trim()))].slice(0, SHOWN_LINES);
   const budgetPerStep = Math.floor(ALL_STEPS_SHOWN_LINES / Math.max(steps.size, 1));
   const named = steps.size
     ? [`Red steps: ${[...steps.keys()].join(", ")}`, ...[...steps.values()].map((section) => fenced(stepExcerpt(section, budgetPerStep)))]
     : [`Its log names no red step; its last lines:\n${fenced(lines.filter(Boolean).slice(-SHOWN_LINES))}`];
-  return [...named, ...(failingTests.length ? [`Failing tests:\n${failingTests.join("\n")}`] : [])].join("\n\n");
+  return { steps: [...steps.keys()], shown: [...named, ...(failingTests.length ? [`Failing tests:\n${failingTests.join("\n")}`] : [])].join("\n\n") };
 }
 
 function holdForRedCheck(sha: string, live: string, runId: number | undefined): never {
-  const title = `${HELD_TITLE} the full check is red on ${sha.slice(0, 7)}`;
-  const body = [
-    owner(),
-    `The full check, integration suite included, is red on ${sha.slice(0, 7)}, so production stays on ${live.slice(0, 7)}, the last build that passed it.`,
-    whyRed(runId),
+  return holdShip(`the full check is red on ${sha.slice(0, 7)}`, [
+    `> The full check, integration suite included, is red on ${sha.slice(0, 7)}, so production stays on ${live.slice(0, 7)}, the last build that passed it.`,
+    redOf(runId).shown,
     `Merges since ${live.slice(0, 7)}:\n${namesBetween(live, sha)}`,
-    "Once a fix is on main, run ship.",
-  ]
-    .filter(Boolean)
-    .join("\n\n");
-  return die(`✗ ship: ${title}. Filed: ${fileHeld(title, body)}`);
+  ]);
+}
+
+function fileFlake(sha: string, runId: number): void {
+  const { steps, shown } = redOf(runId);
+  const title = `Flaky in the ship's full check: ${steps.join(", ") || "no step named"}`;
+  const why = [`> The full check was red on ${sha.slice(0, 7)}, then green on the same commit untouched, so that commit shipped. Found by ${runUrl()}.`, shown].join("\n\n");
+  const doneWhen = "- What made it red by chance is fixed at its cause, in this app, the runner or a shared tool, and proven by forcing the fault on demand, never by a count of green reruns.\n- The same cause is gone from the rest of this app.";
+  console.log(`Red once, then green: ${fileBug({ openAs: title, title, why, doneWhen })}`);
 }
 
 function namesBetween(older: string, newer: string): string {
@@ -298,16 +352,11 @@ async function awaitProduction(expected: string): Promise<string | null> {
   }
 }
 
-function reportFailedDeploy(expected: string, serving: string): never {
-  const title = `Production deploy of ${expected.slice(0, 7)} failed`;
-  const body = [
-    owner(),
-    `Release is ${expected.slice(0, 7)}, but after ${DEPLOY_DEADLINE_SECONDS / 60} minutes ${HEALTH} still reports ${serving}, so production is on an older build or down.`,
-    `Railway's deploy log for ${SERVICE} says why; once the fix is on main, run ship. Found by ${runUrl()}.`,
-  ]
-    .filter(Boolean)
-    .join("\n\n");
-  return die(`✗ ship: ${title}: production reports ${serving}. Filed: ${fileOrComment(title, body)}`);
+function holdForFailedDeploy(expected: string, serving: string): never {
+  return holdShip(`production never served ${expected.slice(0, 7)}`, [
+    `> Release is ${expected.slice(0, 7)}, but after ${DEPLOY_DEADLINE_SECONDS / 60} minutes ${HEALTH} still reports ${serving}, so production is on an older build or down.`,
+    `Railway's deploy log for ${SERVICE} says why. Found by ${runUrl()}.`,
+  ]);
 }
 
 function commitOnMain(candidate: string | undefined): string | undefined {
@@ -340,7 +389,13 @@ async function startRelease(): Promise<string> {
   return serving;
 }
 
-async function moveRelease(): Promise<{ release: string; moved: boolean }> {
+interface Shipped {
+  release: string;
+  moved: boolean;
+  flakedRunId?: number | undefined;
+}
+
+async function moveRelease(): Promise<Shipped> {
   const listedRelease = git("ls-remote", "origin", "refs/heads/release").split(/\s/)[0] ?? "";
   git("fetch", "--quiet", "origin", "+refs/heads/main:refs/remotes/origin/main", ...(listedRelease ? ["+refs/heads/release:refs/remotes/origin/release"] : []));
   const live = listedRelease ? git("rev-parse", "origin/release") : await startRelease();
@@ -356,10 +411,13 @@ async function moveRelease(): Promise<{ release: string; moved: boolean }> {
     return { release: live, moved: false };
   }
   const rollback = isAncestor(target, live);
+  let flakedRunId: number | undefined;
   if (!rollback) {
     const fullCheck = await fullCheckOf(target, live);
+    if (fullCheck.cancelled && daily) holdForUnfinishedCheck(target, live);
     if (fullCheck.cancelled) die(`✗ ship: the full check for ${target.slice(0, 7)} was cancelled before it finished (another CI run took its place), so it proved nothing. Run ship again; production stays put.`);
     if (!fullCheck.passed) holdForRedCheck(target, live, fullCheck.runId);
+    flakedRunId = fullCheck.flakedRunId;
   }
 
   if (rollback) {
@@ -375,7 +433,7 @@ async function moveRelease(): Promise<{ release: string; moved: boolean }> {
     git("push", "--quiet", "origin", `${target}:refs/heads/release`);
     if (held) git("push", "--quiet", "origin", `:${HOLD}`);
   }
-  return { release: target, moved: true };
+  return { release: target, moved: true, flakedRunId };
 }
 
 function dispatchedShipCovers(): string | undefined {
@@ -394,12 +452,14 @@ if (daily && onGitHubSchedule()) {
   }
 }
 if (daily && HEALTH === "") die("✗ ship: --daily needs SHIP_HEALTH_URL, the app's /api/health URL, and none is set.");
-const { release, moved } = await moveRelease();
+const { release, moved, flakedRunId } = await moveRelease();
 if (daily) {
   const serving = await awaitProduction(release);
-  if (serving) reportFailedDeploy(release, serving);
+  if (flakedRunId !== undefined) fileFlake(release, flakedRunId);
+  if (serving) holdForFailedDeploy(release, serving);
   console.log(`Production runs ${release.slice(0, 7)}.`);
 } else if (moved) {
   const waited = run("deploy-wait", [release], "inherit");
-  process.exit(waited.status ?? 1);
+  if (waited.status !== 0) process.exit(waited.status ?? 1);
 }
+if ((daily || moved) && release === chooseForward()) closeHolds(release);

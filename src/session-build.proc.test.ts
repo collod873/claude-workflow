@@ -57,6 +57,23 @@ describe("bin/session-build builds an issue in a background Claude session in th
     expect(building.stopped()).toEqual([SESSION_ID]);
   });
 
+  it.each(["Bot", "unread"] as const)("leaves a session idling on a landing to finish once the ship closed its issue, since the cleanup follows that close (closed by: %s)", (closedBy) => {
+    const answers = ["working", "idle/working", "idle/working", "working", "done"];
+    const building = sessionBuilding({ answers, closedAtPoll: 2, closedBy });
+
+    expect(building.run().status).toBe(0);
+    expect(building.polls()).toBe(answers.length);
+    expect(building.stopped()).toEqual([SESSION_ID]);
+  });
+
+  it("stops a session that sat idle past its limit after the ship closed its issue, so the runner frees", () => {
+    const building = sessionBuilding({ answers: ["working", "idle/working", "working"], closedAtPoll: 2, closedBy: "Bot", idle: 0 });
+
+    expect(building.run().status).toBe(0);
+    expect(building.polls()).toBe(2);
+    expect(building.stopped()).toEqual([SESSION_ID]);
+  });
+
   it("leaves its wait when the session is gone from the list, ending red on an issue still open", () => {
     const building = sessionBuilding({ stateAfter: "OPEN", answers: ["working", "gone"] });
     const built = building.run();

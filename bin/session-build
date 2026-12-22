@@ -2,7 +2,7 @@
 set -uo pipefail
 
 usage="session-build: usage: GH_REPO=<owner/repo> session-build <issue number>
-Builds the issue in a background Claude session in a worktree of the owner's own checkout under ~/Claude Projects or ~/.agents, as if he typed /tdd there, and opens a terminal window on it. Ends red, naming the session for him to pick up, when the issue is still open after, or when the session still runs at SESSION_BUILD_DEADLINE seconds (default 10800)."
+Builds the issue in a background Claude session in a worktree of the owner's own checkout under ~/Claude Projects or ~/.agents, as if he typed /tdd there, and opens a terminal window on it. Ends red, naming the session for him to pick up, when the issue is still open after, or when the session still runs at SESSION_BUILD_DEADLINE seconds (default 10800). An issue a bot closed, as the ship closes its held one, leaves the session SESSION_BUILD_IDLE seconds of idling (default 1200) to finish what follows."
 
 if [[ ${1:-} == --help ]]; then
   printf '%s\n' "$usage"
@@ -47,7 +47,7 @@ if [[ -n $earlier ]]; then
 fi
 
 started=$(env -i HOME="$HOME" USER="$USER" LOGNAME="${LOGNAME:-$USER}" SHELL="${SHELL:-/bin/bash}" LANG="${LANG:-C.UTF-8}" PATH="$PATH" \
-  claude --bg -n "$GH_REPO#$issue" --model opus --effort medium --permission-mode bypassPermissions "/tdd build $url. Nobody is watching this session: decide anything the issue leaves open as a senior engineer and name your pick. Once it is built, land it the way this repo's CLAUDE.md says, then close $url with a comment saying what landed and what you picked.")
+  claude --bg -n "$GH_REPO#$issue" --model opus --effort medium --permission-mode bypassPermissions "/tdd build $url. Nobody is watching this session: decide anything the issue leaves open as a senior engineer and name your pick. Once it is built, land it the way this repo's CLAUDE.md says, then close $url with a comment saying what landed and what you picked, unless its Done when says what closes it.")
 id=$(sed -n 's/^backgrounded · \([0-9a-f]*\) ·.*/\1/p' <<<"$started")
 if [[ -z $id ]]; then
   printf 'session-build: the background session for %s#%s did not start:\n%s\n' "$GH_REPO" "$issue" "$started" >&2
@@ -59,6 +59,8 @@ wt.exe --title "$GH_REPO#$issue" wsl.exe -e "$(command -v claude)" attach "$id" 
 
 deadline_seconds=${SESSION_BUILD_DEADLINE:-10800}
 deadline=$((SECONDS + deadline_seconds))
+idle_seconds=${SESSION_BUILD_IDLE:-1200}
+idle_since=""
 while :; do
   if agents=$(claude agents --json --all); then
     session=$(jq -c --arg id "$id" 'map(select(.id == $id)) | first // empty' <<<"$agents")
@@ -68,9 +70,14 @@ while :; do
     fi
     ended=$(jq -r .state <<<"$session")
     [[ $ended == starting || $ended == queued || $ended == working ]] || break
-    if [[ $(jq -r .status <<<"$session") == idle && $(gh issue view "$issue" --json state --jq .state) == CLOSED ]]; then
-      ended=idle
-      break
+    if [[ $(jq -r .status <<<"$session") != idle ]]; then
+      idle_since=""
+    elif [[ $(gh issue view "$issue" --json state --jq .state) == CLOSED ]]; then
+      idle_since=${idle_since:-$SECONDS}
+      if ((SECONDS - idle_since >= idle_seconds)) || [[ $(gh api "repos/$GH_REPO/issues/$issue" --jq .closed_by.type) == User ]]; then
+        ended=idle
+        break
+      fi
     fi
   fi
   if ((SECONDS >= deadline)); then
