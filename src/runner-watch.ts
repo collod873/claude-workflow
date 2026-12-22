@@ -1,19 +1,16 @@
-import { type ChildProcessByStdio, spawn } from "node:child_process";
-import type { Readable } from "node:stream";
-import { text } from "node:stream/consumers";
 import { DISPATCH_COVERS_MINUTES, dispatchedSince, onGitHubSchedule } from "./dispatched.ts";
-import { ghAs, GITHUB, MACHINE_REPO } from "./post.ts";
-import { LABEL as PC, RECONCILE_LABEL, VARIABLE } from "./runner.ts";
+import { ghAs, MACHINE_REPO } from "./post.ts";
+import { LABEL as PC, VARIABLE } from "./runner.ts";
 
 const GITHUB_HOSTED = "ubuntu-latest";
-const MINUTE = 60_000;
-const DAY = 24 * 60 * MINUTE;
+const DAY = 24 * 60 * 60_000;
 const WEEK_DAYS = 7;
-const JOB_LISTS_AT_ONCE = 16;
+const SPIKE_MINUTES = 200;
+const SPIKE = "GitHub minutes spike";
 
 type Runner = { status: string; labels: { name: string }[] };
-type Job = { labels: string[]; started_at: string | null; completed_at: string | null };
 type UsageItem = { product: string; unitType: string; quantity: number; repositoryName: string };
+type SpikeIssue = { number: number; state: string; body: string; comments: { body: string }[] };
 
 const failedLine = (args: string[], stderr: string) => `gh ${args.join(" ")}: ${stderr.trim()}`;
 
@@ -21,20 +18,6 @@ function gh(args: string[], token?: string): string {
   const ran = ghAs(token === undefined ? process.env : { ...process.env, GH_TOKEN: token })(args);
   if (ran.status !== 0) throw new Error(failedLine(args, ran.stderr || ran.stdout));
   return ran.stdout;
-}
-
-async function ghAtOnce(args: string[]): Promise<string> {
-  const child = spawn(GITHUB, args, { stdio: ["ignore", "pipe", "pipe", 2] }) as ChildProcessByStdio<null, Readable, Readable>;
-  const [stdout, stderr, status] = await Promise.all([
-    text(child.stdout),
-    text(child.stderr),
-    new Promise<number | null>((resolve, reject) => {
-      child.on("error", reject);
-      child.on("close", resolve);
-    }),
-  ]);
-  if (status !== 0) throw new Error(failedLine(args, stderr || stdout));
-  return stdout;
 }
 
 function variableOf(repo: string): string | undefined {
@@ -83,25 +66,6 @@ function flipRepo(repo: string): void {
   console.log(`runner-watch: ${new Date().toISOString().replace(/\.\d+Z$/, "Z")} ${repo} ${flipped}`);
 }
 
-async function hostedMinutesByWorkflow(repo: string, day: string): Promise<Map<string, number>> {
-  const pages = JSON.parse(gh(["api", "--paginate", "--slurp", `repos/${repo}/actions/runs?created=${day}&per_page=100`])) as { workflow_runs: { id: number; name: string }[] }[];
-  const runs = pages.flatMap(({ workflow_runs }) => workflow_runs);
-  const jobLists: Job[][] = [];
-  for (let start = 0; start < runs.length; start += JOB_LISTS_AT_ONCE) {
-    const batch = runs.slice(start, start + JOB_LISTS_AT_ONCE).map(async ({ id }) => (JSON.parse(await ghAtOnce(["api", `repos/${repo}/actions/runs/${id}/jobs?per_page=100`])) as { jobs: Job[] }).jobs);
-    jobLists.push(...(await Promise.all(batch)));
-  }
-  const minutes = new Map<string, number>();
-  for (const [index, { name }] of runs.entries()) {
-    for (const job of jobLists[index] ?? []) {
-      if (job.labels.includes(PC) || job.labels.includes(RECONCILE_LABEL) || job.started_at === null || job.completed_at === null) continue;
-      const spent = Math.ceil((Date.parse(job.completed_at) - Date.parse(job.started_at)) / MINUTE);
-      minutes.set(name, (minutes.get(name) ?? 0) + spent);
-    }
-  }
-  return minutes;
-}
-
 function weekEndingOn(lastDay: string): string[] {
   const last = Date.parse(`${lastDay}T00:00:00Z`);
   return Array.from({ length: WEEK_DAYS }, (_, back) => new Date(last - (WEEK_DAYS - 1 - back) * DAY).toISOString().slice(0, 10));
@@ -119,36 +83,45 @@ function billedMinutesByRepo(owner: string, day: string): Map<string, number> {
   return byRepo;
 }
 
-function addInto(total: Map<string, number>, part: Map<string, number>): void {
-  for (const [key, value] of part) total.set(key, (total.get(key) ?? 0) + value);
+function isPrivate(repo: string): boolean {
+  return gh(["api", `repos/${repo}`, "--jq", ".private"]).trim() === "true";
 }
 
-async function minutes(owner: string, lastDay: string): Promise<void> {
-  const days = weekEndingOn(lastDay);
-  const byRepo = new Map<string, number>();
-  for (const day of days) addInto(byRepo, billedMinutesByRepo(owner, day));
-  const sections: string[] = [];
-  for (const [repo, total] of byRepo) {
-    if (gh(["api", `repos/${repo}`, "--jq", ".private"]).trim() !== "true") continue;
-    const byWorkflow = new Map<string, number>();
-    for (const day of days) addInto(byWorkflow, await hostedMinutesByWorkflow(repo, day));
-    sections.push([`- ${repo}: ${total} minutes`, ...[...byWorkflow].map(([workflow, spent]) => `  - ${workflow}: ${spent} minutes`)].join("\n"));
-  }
-  if (sections.length === 0) return;
-  const week = `from ${days[0]} to ${lastDay}`;
-  const body = [`Private repos ran on GitHub-hosted runners ${week}, which counts against the plan's included minutes and is paid past them. Each line is the week's billed total, then each workflow's GitHub-hosted job minutes.`, "", ...sections, ""].join("\n");
-  gh(["issue", "create", "--title", `GitHub-hosted minutes ${week}`, "--assignee", owner, "--body", body]);
+const totalOf = (byRepo: [string, number][]) => Math.round(byRepo.reduce((total, [, spent]) => total + spent, 0));
+
+function spikeOn(owner: string, day: string): string | undefined {
+  const billed = [...billedMinutesByRepo(owner, day)];
+  if (totalOf(billed) <= SPIKE_MINUTES) return undefined;
+  const spent = billed.filter(([repo]) => isPrivate(repo)).sort(([, one], [, other]) => other - one);
+  if (totalOf(spent) <= SPIKE_MINUTES) return undefined;
+  return [`Private repos used ${totalOf(spent)} GitHub minutes on ${day}, past the ${SPIKE_MINUTES} a normal day stays under:`, "", ...spent.map(([repo, minutes]) => `- ${repo}: ${Math.round(minutes)}`)].join("\n");
+}
+
+function minutes(owner: string, lastDay: string): void {
+  const spikes = weekEndingOn(lastDay).flatMap((day) => {
+    const said = spikeOn(owner, day);
+    return said === undefined ? [] : [{ day, said }];
+  });
+  if (spikes.length === 0) return;
+  const issues = JSON.parse(gh(["issue", "list", "--state", "all", "--search", `"${SPIKE}" in:title`, "--json", "number,state,body,comments"])) as SpikeIssue[];
+  const told = issues.flatMap(({ body, comments }) => [body, ...comments.map((comment) => comment.body)]).join("\n");
+  const untold = spikes.filter(({ day }) => !told.includes(`on ${day},`));
+  if (untold.length === 0) return;
+  const body = untold.map(({ said }) => said).join("\n\n");
+  const open = issues.find(({ state }) => state === "OPEN");
+  if (open === undefined) gh(["issue", "create", "--title", `${SPIKE} on ${untold.map(({ day }) => day).join(" and ")}`, "--assignee", owner, "--body", body]);
+  else gh(["issue", "comment", String(open.number), "--body", body]);
 }
 
 if (import.meta.main) {
   const [mode, owner, day] = process.argv.slice(2);
-  const asked = mode === "flip" ? () => Promise.resolve(flip()) : mode === "minutes" && owner !== undefined && day !== undefined && /^\d{4}-\d\d-\d\d$/.test(day) ? () => minutes(owner, day) : undefined;
+  const asked = mode === "flip" ? flip : mode === "minutes" && owner !== undefined && day !== undefined && /^\d{4}-\d\d-\d\d$/.test(day) ? () => minutes(owner, day) : undefined;
   if (asked === undefined) {
     console.error("runner-watch: usage: runner-watch flip | runner-watch minutes <owner> <last-day-yyyy-mm-dd>");
     process.exit(2);
   }
   try {
-    await asked();
+    asked();
   } catch (error) {
     console.error(`runner-watch: ${(error instanceof Error ? error.message : String(error)).split("\n")[0]}`);
     process.exit(1);

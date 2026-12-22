@@ -5,10 +5,11 @@ import { declarePart } from "./part-files.ts";
 
 type WatchedRepo = { name: string; private?: boolean; runners?: { status: string; labels: string[] }[]; variable?: string };
 
-export function watching(repos: WatchedRepo[], billing: Record<string, object[]> = {}, runs: Record<string, ({ jobs: object[]; created?: string } & Record<string, unknown>)[]> = {}, { scheduled = false, dispatched = [] as { created_at: string; display_title: string }[] } = {}) {
+export function watching(repos: WatchedRepo[], billing: Record<string, object[]> = {}, { scheduled = false, dispatched = [] as { created_at: string; display_title: string }[], filed = [] as { number: number; state: string; body: string; comments: { body: string }[] }[] } = {}) {
   const root = scratch("runner-watch-");
   const at = (name: string) => join(root, name);
   writeFileSync(at("dispatched.json"), JSON.stringify({ workflow_runs: dispatched }));
+  writeFileSync(at("filed.json"), JSON.stringify(filed));
   const lines = ['case "$*" in', `  "api installation/repositories --paginate --jq .repositories[].full_name") printf '%s\\n' ${repos.map(({ name }) => `'${name}'`).join(" ")} ;;`, `  "api repos/collod873/claude-workflow/actions/workflows/runner-watch.yml/runs?event=workflow_dispatch&per_page=20") cat "${at("dispatched.json")}" ;;`];
   for (const repo of repos) {
     const file = at(`var-${repo.name.replace("/", "-")}`);
@@ -21,24 +22,14 @@ export function watching(repos: WatchedRepo[], billing: Record<string, object[]>
       `  "variable set CI_RUNNER -R ${repo.name} --body "*) printf '%s' "\${@: -1}" >"${file}" ;;`,
     );
   }
-  for (const [repo, list] of Object.entries(runs)) {
-    const listed = list.map(({ jobs: _jobs, created = "2026-10-29", ...run }, id) => ({ id, created, ...run }));
-    for (const created of new Set(listed.map((run) => run.created))) {
-      const pages = at(`runs-${repo.replace("/", "-")}-${created}`);
-      const onDay = listed.filter((run) => run.created === created);
-      writeFileSync(pages, JSON.stringify(Array.from({ length: Math.ceil(onDay.length / 100) }, (_, page) => ({ workflow_runs: onDay.slice(page * 100, page * 100 + 100) }))));
-      lines.push(`  "api --paginate --slurp repos/${repo}/actions/runs?created=${created}&per_page=100") cat "${pages}" ;;`);
-    }
-    list.forEach((run, id) => lines.push(`  "api repos/${repo}/actions/runs/${id}/jobs?per_page=100") printf '%s' '${JSON.stringify({ jobs: run.jobs })}' ;;`));
-  }
   for (const [day, items] of Object.entries(billing)) {
     const [year, month, date] = day.split("-").map(Number);
     lines.push(`  "api users/collod873/settings/billing/usage?year=${year}&month=${month}&day=${date}") [[ $BILLING_TOKEN_SEEN == pat ]] && printf '%s' '${JSON.stringify({ usageItems: items })}' ;;`);
   }
   lines.push(
     `  "api users/collod873/settings/billing/usage?"*) [[ $BILLING_TOKEN_SEEN == pat ]] && printf '%s' '{"usageItems":[]}' ;;`,
-    `  "api --paginate --slurp repos/"*"/actions/runs?created="*) printf '%s' '[{"workflow_runs":[]}]' ;;`,
-    `  "issue create"*) printf '%s\\n' "$@" >"${at("issue")}" ;;`,
+    `  "issue list "*) cat "${at("filed.json")}" ;;`,
+    `  "issue create "*|"issue comment "*) printf '%s\\n' "$@" >"${at("issue")}" ;;`,
     "  *) printf 'unexpected gh %s\\n' \"$*\" >&2; exit 1 ;;",
     "esac",
   );
