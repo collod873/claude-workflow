@@ -6,7 +6,7 @@ import { declarePart } from "./part-files.ts";
 export const SESSION_ID = "ab12cd34";
 export const EARLIER_ID = "ee11ee11";
 
-export function sessionBuilding({ stateBefore = "OPEN", stateAfter = "CLOSED", answers = ["working", "done"], checkedOut = true, under = "Claude Projects", earlier = false, deadline, closedAtPoll = answers.length, closedBy = "User", idle }: { stateBefore?: string; stateAfter?: string; answers?: string[]; checkedOut?: boolean; under?: "Claude Projects" | ".agents"; earlier?: boolean; deadline?: number; closedAtPoll?: number; closedBy?: "User" | "Bot" | "unread"; idle?: number } = {}) {
+export function sessionBuilding({ stateBefore = "OPEN", stateAfter = "CLOSED", answers = ["working", "done"], checkedOut = true, under = "Claude Projects", earlier = false, deadline, closedAtPoll = answers.length, closedBy = "User", idle, pause }: { stateBefore?: string; stateAfter?: string; answers?: string[]; checkedOut?: boolean; under?: "Claude Projects" | ".agents"; earlier?: boolean; deadline?: number; closedAtPoll?: number; closedBy?: "User" | "Bot" | "unread"; idle?: number; pause?: number } = {}) {
   const root = scratch("session-build-");
   const home = join(root, "home");
   const checkout = join(home, under, "mezz-checkout");
@@ -45,7 +45,7 @@ export function sessionBuilding({ stateBefore = "OPEN", stateAfter = "CLOSED", a
     stopped: () => linesIn(join(root, "stopped")),
     comments: () => linesIn(join(root, "comments")),
     polls: () => Number(linesIn(join(root, "polls"))[0]),
-    run: () => execute(join(BIN, "session-build"), root, { PATH: `${join(root, "bin")}:${process.env.PATH}`, HOME: home, GH_REPO: "collod873/Mezzanine", GH_TOKEN: "app-token", GITHUB_ACTIONS: "true", ...(deadline === undefined ? {} : { SESSION_BUILD_DEADLINE: String(deadline) }), ...(idle === undefined ? {} : { SESSION_BUILD_IDLE: String(idle) }) }, ["902"]),
+    run: () => execute(join(BIN, "session-build"), root, { PATH: `${join(root, "bin")}:${process.env.PATH}`, HOME: home, GH_REPO: "collod873/Mezzanine", GH_TOKEN: "app-token", GITHUB_ACTIONS: "true", ...(deadline === undefined ? {} : { SESSION_BUILD_DEADLINE: String(deadline) }), ...(idle === undefined ? {} : { SESSION_BUILD_IDLE: String(idle) }), ...(pause === undefined ? {} : { SESSION_BUILD_PAUSE: String(pause) }) }, ["902"]),
   };
 }
 
@@ -54,7 +54,7 @@ declarePart({
   scenarios: [
     { label: "building an issue that closes", run: () => sessionBuilding().run() },
     { label: "with the issue still open after", run: () => sessionBuilding({ stateAfter: "OPEN" }).run() },
-    { label: "with the session blocked on a question", run: () => sessionBuilding({ stateAfter: "OPEN", answers: ["working", "blocked"] }).run() },
+    { label: "with the session blocked on a question", run: () => sessionBuilding({ stateAfter: "OPEN", answers: ["working", "blocked"], pause: 0 }).run() },
     { label: "with its only checkout under ~/.agents", run: () => sessionBuilding({ under: ".agents" }).run() },
     { label: "with no checkout of the repo", run: () => sessionBuilding({ checkedOut: false }).run() },
     { label: "with a status read failing mid-build", run: () => sessionBuilding({ answers: ["fail", "working", "done"] }).run() },
