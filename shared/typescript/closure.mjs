@@ -69,13 +69,13 @@ function strongComponents(nodes, edges) {
   return components;
 }
 
-function declaresUseClient(statements) {
+export function directiveOf(statements) {
   for (const statement of statements) {
     if (!ts.isExpressionStatement(statement) || !ts.isStringLiteral(statement.expression))
-      return false;
-    if (statement.expression.text === "use client") return true;
+      return undefined;
+    if (/^use (?:client|server)$/.test(statement.expression.text)) return statement.expression.text;
   }
-  return false;
+  return undefined;
 }
 
 function clientBoundaryOf(file, text) {
@@ -84,7 +84,7 @@ function clientBoundaryOf(file, text) {
   const reexports = source.statements
     .filter((statement) => ts.isExportDeclaration(statement) && statement.moduleSpecifier)
     .map((statement) => statement.getText(source));
-  return [declaresUseClient(source.statements), reexports];
+  return [directiveOf(source.statements) === "use client", reexports];
 }
 
 function digestsOverComponents(components, edges, partOf) {
