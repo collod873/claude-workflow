@@ -21,7 +21,7 @@ jobs:
       group: ship
       cancel-in-progress: false
     runs-on: ${{ vars.CI_RUNNER || 'ubuntu-latest' }}
-    timeout-minutes: 90
+    timeout-minutes: 130
     permissions:
       contents: write
       actions: write
@@ -64,3 +64,21 @@ jobs:
           SHIP_SERVICE: ${{ inputs.service }}
           SHIP_CHECK_DEADLINE_SECONDS: "2400"
         run: '"$GITHUB_WORKSPACE/bin/ship" --daily'
+
+      - id: after-ship-app
+        if: always() && steps.ship.outputs.to-build != ''
+        uses: actions/create-github-app-token@v3
+        with:
+          client-id: ${{ vars.CORE_APP_CLIENT_ID }}
+          private-key: ${{ secrets.CORE_APP_PRIVATE_KEY }}
+          owner: ${{ github.repository_owner }}
+
+      - if: always() && steps.ship.outputs.to-build != ''
+        env:
+          GH_TOKEN: ${{ steps.after-ship-app.outputs.token }}
+          TO_BUILD: ${{ steps.ship.outputs.to-build }}
+        run: |
+          for issue in $TO_BUILD; do
+            bin/github issue edit "$issue" --add-label bug,ticket || red=1
+          done
+          exit "${red:-0}"

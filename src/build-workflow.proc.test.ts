@@ -547,10 +547,14 @@ describe("a build, research, spec or strip run that ends red leaves its issue an
     const heldMarks = (text: string): string[] => {
       const spelled = new Map([...text.matchAll(/(\w+)=\$\("?(?:\$GITHUB_WORKSPACE\/)?bin\/spelled"? (\w+)\)/g)].map(([, name = "", key = ""]) => [name, String((spelledKeys as Record<string, unknown>)[key])]));
       const marks = [...text.matchAll(/bin\/mark"? \S+ "?\$?\{?(\w+)\}?"?/g)].map(([, label = ""]) => spelled.get(label) ?? label);
-      return [...marks.filter((label) => (HELD as readonly string[]).includes(label)), ...(text.match(/--add-label|issue comment .*ended/g) ?? [])];
+      const isHeld = (label: string) => (HELD as readonly string[]).includes(label);
+      const added = [...text.matchAll(/--add-label[=\s]+"?([^\s"]*)/g)].flatMap(([, labels = ""]) => labels.split(",")).map((label) => spelled.get(label.replace(/^\$\{?(\w+)\}?$/, "$1")) ?? label);
+      const knownUnheld = (label: string) => (Object.values(spelledKeys) as unknown[]).includes(label) && !isHeld(label);
+      return [...marks.filter(isHeld), ...added.filter((label) => !knownUnheld(label)), ...(text.match(/issue comment .*ended/g) ?? [])];
     };
 
     expect(heldMarks('stuck=$(bin/spelled STUCK)\nbin/mark "$NUMBER" "$stuck"\nbin/mark 9 paused\nbin/mark 9 "$checking"')).toEqual(["stuck", "paused"]);
+    expect(heldMarks('stuck=$(bin/spelled STUCK)\ngh issue edit 9 --add-label "$stuck"\ngh issue edit 9 --add-label bug,paused\ngh issue edit 9 --add-label "$unread"\ngh issue edit 9 --add-label bug,ticket')).toEqual(["stuck", "paused", "$unread"]);
     expect(heldMarks(readFileSync(CALLER, "utf8"))).toEqual([]);
     for (const file of readdirSync(WORKFLOWS)) expect(heldMarks(readFileSync(join(WORKFLOWS, file), "utf8")), file).toEqual([]);
   });
