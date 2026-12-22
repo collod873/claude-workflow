@@ -270,6 +270,17 @@ else
 fi
 
 main_checkout=$(git worktree list --porcelain | sed -n '1s/^worktree //p')
+if [[ $branch == land/* ]]; then
+  git push --quiet origin --delete "$branch" 2>/dev/null # quiet: GitHub deletes a merged branch itself where the repo asks it to
+fi
+
+side_branch=$(git symbolic-ref --quiet --short HEAD)
+if [[ $main_checkout == "$top" && -z $issue && -n $side_branch && $side_branch != "$default_branch" ]] &&
+  git merge-base --is-ancestor HEAD "origin/$default_branch" &&
+  git merge-base --is-ancestor "refs/heads/$default_branch" "origin/$default_branch" 2>/dev/null; then # quiet: a checkout with no local default branch stays where it is
+  { git switch --quiet "$default_branch" && git merge --quiet --ff-only "origin/$default_branch" && git branch --quiet -D "$side_branch"; } 2>>"$log" ||
+    printf 'land: it merged, but this checkout could not go from %s back to %s; log %s\n' "$side_branch" "$default_branch" "$shown" >&2
+fi
 if [[ $main_checkout != "$top" ]] && ! git -C "$main_checkout" merge --quiet --ff-only "origin/$default_branch" >/dev/null 2>&1; then # quiet: the line below names the checkout left behind
   printf 'land: the main checkout %s could not fast-forward, so the tools launched from it are not the merged ones\n' "$main_checkout" >&2
 fi

@@ -143,6 +143,33 @@ describe("bin/land turns a session's commits into a PR it merges at once, postin
     expect(readFileSync(join(main, "tool"), "utf8")).toBe("merged\n");
   });
 
+  it("leaves a main checkout that landed from a side branch on the merged main, with that branch gone here and the land branch gone from GitHub, since a checkout parked on a merged branch misses everything landed after it", () => {
+    const { remote, session, run } = sessionAheadOfMain(0);
+    git(session, "checkout", "--quiet", "-b", "side");
+    committedBy(session, "change on the side", { "side.txt": "side\n" });
+
+    const result = run();
+
+    expect(result.status, result.stderr).toBe(0);
+    expect(leftAt(session)).toEqual({ head: git(remote, "rev-parse", "main"), branch: "main", changed: "", rebasing: false });
+    expect(git(session, "for-each-ref", "--format=%(refname:short)", "refs/heads")).toBe("main");
+    expect(git(remote, "for-each-ref", "--format=%(refname:short)")).toBe("main");
+  });
+
+  it("stays on the side branch when local main holds commits GitHub lacks, so going back to main never buries them", () => {
+    const { session, run } = sessionAheadOfMain(0);
+    git(session, "branch", "side");
+    const unlanded = committedBy(session, "never landed", { "mine.txt": "mine\n" });
+    git(session, "checkout", "--quiet", "side");
+    committedBy(session, "change on the side", { "side.txt": "side\n" });
+
+    const result = run();
+
+    expect(result.status, result.stderr).toBe(0);
+    expect(leftAt(session).branch).toBe("side");
+    expect(git(session, "rev-parse", "main")).toBe(unlanded);
+  });
+
   it("rebases the session's commits onto a main that moved since the session started, and lands them (#869)", () => {
     const { root, remote, session, run, calls, merged } = sessionAheadOfMain(1);
     const moved = landedElsewhere(root, remote, "theirs.txt", "theirs\n");
