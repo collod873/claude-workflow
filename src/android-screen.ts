@@ -5,6 +5,7 @@ const ENTITIES: Record<string, string> = { "&quot;": '"', "&apos;": "'", "&lt;":
 const ENTITY = /&(quot|apos|lt|gt|amp|#10);/g;
 const SHELL_OFFLINE = /^\S.* could not reach [\w-]+(\.[\w-]+)+/;
 const LOGIN_TITLE = /^Log in( to |$)/;
+const EMAIL_CHOICE = "Continue with email";
 const CODE_TITLE = "Check your email";
 const CODE_REFUSALS = ["That code did not work", "That code has expired", "Too many tries"];
 const GREETING = /^(Hello|Good (morning|afternoon|evening))\b/;
@@ -22,7 +23,7 @@ export interface ScreenNode {
   clickable: boolean;
 }
 
-export type Screen = "unreachable" | "code-refused" | "home" | "code" | "login" | "loading";
+export type Screen = "unreachable" | "code-refused" | "home" | "code" | "login" | "login-choice" | "loading";
 
 const decode = (value: string) => value.replace(ENTITY, (entity) => ENTITIES[entity] ?? entity);
 
@@ -52,13 +53,15 @@ export const inputField = (nodes: ScreenNode[]) => editable(nodes)?.center ?? nu
 
 export const fieldText = (nodes: ScreenNode[]) => editable(nodes)?.text ?? null;
 
+export const emailChoice = (nodes: ScreenNode[]) => nodes.find((node) => node.text === EMAIL_CHOICE && node.clickable && node.center)?.center ?? null;
+
 export function whereIs(nodes: ScreenNode[], homeTab: string): Screen {
   const says = (wanted: (text: string) => boolean) => nodes.some(({ text }) => wanted(text));
   if (says((text) => SHELL_OFFLINE.test(text))) return "unreachable";
   if (says((text) => CODE_REFUSALS.some((refusal) => text.startsWith(refusal)))) return "code-refused";
   const tabShown = nodes.some((node) => node.label === homeTab && node.clickable && node.center);
   if (tabShown && says((text) => GREETING.test(text))) return "home";
-  if (!inputField(nodes)) return "loading";
+  if (!inputField(nodes)) return emailChoice(nodes) ? "login-choice" : "loading";
   if (says((text) => text === CODE_TITLE)) return "code";
   if (says((text) => LOGIN_TITLE.test(text))) return "login";
   return "loading";

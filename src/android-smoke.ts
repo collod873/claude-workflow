@@ -5,7 +5,7 @@ import { createServer } from "node:net";
 import { tmpdir, userInfo } from "node:os";
 import { delimiter, dirname, join, resolve } from "node:path";
 import { applicationId, Refused } from "./android-app.ts";
-import { fieldText, inputField, type Screen, type ScreenNode, screenNodes, shownText, whereIs } from "./android-screen.ts";
+import { emailChoice, fieldText, inputField, type Screen, type ScreenNode, screenNodes, shownText, whereIs } from "./android-screen.ts";
 import { markSmoked } from "./smoke-receipt.ts";
 
 const AVD = "android-smoke";
@@ -221,6 +221,8 @@ export async function smoke({ aab: bundleFile, homeTab, reviewer: position, out:
     return !tryAdb(["shell", "pidof", app])?.trim();
   }
 
+  const tap = ({ x, y }: { x: number; y: number }) => adb(["shell", "input", "tap", String(x), String(y)]);
+
   async function reach(wanted: Screen, within: number, what: string): Promise<Shown> {
     const deadline = Date.now() + within;
     let shown: Shown | null = null;
@@ -231,6 +233,8 @@ export async function smoke({ aab: bundleFile, homeTab, reviewer: position, out:
       if (at === "unreachable") throw refusal(`the app shows its offline page instead of ${what}: the shell loads nothing`, shown);
       if (at === "code-refused") throw refusal("the fixed sign-in code was refused: reviewer sign-in is off or REVIEWER_SIGN_IN_CODE is stale (bin/seed-reviewers)", shown);
       if (shown && at === wanted) return shown;
+      const choice = shown && emailChoice(shown.nodes);
+      if (at === "login-choice" && choice) tap(choice);
       await pause(1.5 * SECONDS);
     }
     throw refusal(`no ${what} within ${within / SECONDS}s; the screen said: ${(shown && shownText(shown.nodes)) || "nothing"}`, shown);
@@ -241,7 +245,7 @@ export async function smoke({ aab: bundleFile, homeTab, reviewer: position, out:
     for (let tries = 0; tries < TYPING_TRIES; tries += 1) {
       const field = inputField(shown.nodes);
       if (!field) return;
-      adb(["shell", "input", "tap", String(field.x), String(field.y)]);
+      tap(field);
       await pause(SECONDS);
       adb(["shell", "input", "keyevent", "KEYCODE_MOVE_END", ...Array<string>(CLEAR_KEYS).fill("KEYCODE_DEL")]);
       adb(["shell", "input", "text", text]);
