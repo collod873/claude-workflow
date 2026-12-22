@@ -2,7 +2,7 @@
 set -uo pipefail
 
 usage="session-build: usage: GH_REPO=<owner/repo> session-build <issue number>
-Builds the issue in a background Claude session in a worktree of the owner's own checkout under ~/Claude Projects or ~/.agents, as if he typed /tdd there, and opens a terminal window on it. Ends red, naming the session for him to pick up, when the issue is still open after, or when the session still runs at SESSION_BUILD_DEADLINE seconds (default 10800). An issue a bot closed, as the ship closes its held one, leaves the session SESSION_BUILD_IDLE seconds of idling (default 1200) to finish what follows."
+Builds the issue in a background Claude session in a worktree of the owner's own checkout under ~/Claude Projects or ~/.agents, as if he typed /tdd there, and opens a terminal window on it. Ends red, naming the session for him to pick up, when the issue is still open after, or when the session still runs at SESSION_BUILD_DEADLINE seconds (default 10800). A session blocked on a prompt gets SESSION_BUILD_PAUSE seconds (default 300) to get past it, as an unanswered permission prompt times out by itself. An issue a bot closed, as the ship closes its held one, leaves the session SESSION_BUILD_IDLE seconds of idling (default 1200) to finish what follows."
 
 if [[ ${1:-} == --help ]]; then
   printf '%s\n' "$usage"
@@ -61,6 +61,8 @@ deadline_seconds=${SESSION_BUILD_DEADLINE:-10800}
 deadline=$((SECONDS + deadline_seconds))
 idle_seconds=${SESSION_BUILD_IDLE:-1200}
 idle_since=""
+pause_seconds=${SESSION_BUILD_PAUSE:-300}
+blocked_since=""
 while :; do
   if agents=$(claude agents --json --all); then
     session=$(jq -c --arg id "$id" 'map(select(.id == $id)) | first // empty' <<<"$agents")
@@ -69,7 +71,13 @@ while :; do
       break
     fi
     ended=$(jq -r .state <<<"$session")
-    [[ $ended == starting || $ended == queued || $ended == working ]] || break
+    if [[ $ended == blocked ]]; then
+      blocked_since=${blocked_since:-$SECONDS}
+      ((SECONDS - blocked_since < pause_seconds)) || break
+    else
+      blocked_since=""
+      [[ $ended == starting || $ended == queued || $ended == working ]] || break
+    fi
     if [[ $(jq -r .status <<<"$session") != idle ]]; then
       idle_since=""
     elif [[ $(gh issue view "$issue" --json state --jq .state) == CLOSED ]]; then

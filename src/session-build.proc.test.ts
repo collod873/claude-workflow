@@ -39,8 +39,17 @@ describe("bin/session-build builds an issue in a background Claude session in th
     expect(building.stopped()).toEqual([SESSION_ID]);
   });
 
+  it("waits through a permission prompt the session gets past by itself, so a build still running is not reported stopped", () => {
+    const building = sessionBuilding({ answers: ["working", "blocked", "working", "done"] });
+    const built = building.run();
+
+    expect(built.status).toBe(0);
+    expect(building.polls()).toBe(4);
+    expect(building.stopped()).toEqual([SESSION_ID]);
+  });
+
   it("ends red naming the issue, how the session ended and how to pick it up, and leaves the session for the owner", () => {
-    const building = sessionBuilding({ stateAfter: "OPEN", answers: ["working", "blocked"] });
+    const building = sessionBuilding({ stateAfter: "OPEN", answers: ["working", "blocked"], pause: 0 });
     const built = building.run();
 
     expect(built.status).toBe(1);
