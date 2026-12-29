@@ -10,7 +10,7 @@ const CODE_TITLE = "Check your email";
 const CODE_REFUSALS = ["That code did not work", "That code has expired", "Too many tries"];
 const GREETING = /^(Hello|Good (morning|afternoon|evening))\b/;
 
-interface Point {
+export interface Point {
   x: number;
   y: number;
 }

@@ -5,7 +5,8 @@ import { createServer } from "node:net";
 import { tmpdir, userInfo } from "node:os";
 import { delimiter, dirname, join, resolve } from "node:path";
 import { applicationId, Refused } from "./android-app.ts";
-import { emailChoice, fieldText, inputField, type Screen, type ScreenNode, screenNodes, shownText, whereIs } from "./android-screen.ts";
+import { emailChoice, type Screen, type ScreenNode, screenNodes, shownText, whereIs } from "./android-screen.ts";
+import { typeUntilTaken } from "./android-typing.ts";
 import { markSmoked } from "./smoke-receipt.ts";
 
 const AVD = "android-smoke";
@@ -22,7 +23,6 @@ const CODE_WITHIN = 45 * SECONDS;
 const HOME_WITHIN = 60 * SECONDS;
 const CRASH_WATCH = 10 * SECONDS;
 const WHOLE_RUN = 15 * 60 * SECONDS;
-const TYPING_TRIES = 3;
 const CLEAR_KEYS = 40;
 const LINE = 200;
 
@@ -240,23 +240,24 @@ export async function smoke({ aab: bundleFile, homeTab, reviewer: position, out:
     throw refusal(`no ${what} within ${within / SECONDS}s; the screen said: ${(shown && shownText(shown.nodes)) || "nothing"}`, shown);
   }
 
-  async function typeInto(first: Shown, text: string, what: string): Promise<void> {
-    let shown = first;
-    for (let tries = 0; tries < TYPING_TRIES; tries += 1) {
-      const field = inputField(shown.nodes);
-      if (!field) return;
-      tap(field);
-      await pause(SECONDS);
-      adb(["shell", "input", "keyevent", "KEYCODE_MOVE_END", ...Array<string>(CLEAR_KEYS).fill("KEYCODE_DEL")]);
-      adb(["shell", "input", "text", text]);
-      await pause(SECONDS / 2);
-      shown = screen() ?? shown;
-      if (fieldText(shown.nodes) === text) {
-        adb(["shell", "input", "keyevent", "KEYCODE_ENTER"]);
-        return;
-      }
-    }
-    throw refusal(`typing ${what} into its field did not take after ${TYPING_TRIES} tries`, shown);
+  async function typeInto(first: Shown, asked: Screen, text: string, what: string): Promise<void> {
+    const taken = await typeUntilTaken({
+      first: first.nodes,
+      asked,
+      homeTab,
+      text,
+      type: async (field) => {
+        tap(field);
+        await pause(SECONDS);
+        adb(["shell", "input", "keyevent", "KEYCODE_MOVE_END", ...Array<string>(CLEAR_KEYS).fill("KEYCODE_DEL")]);
+        adb(["shell", "input", "text", text]);
+        await pause(SECONDS / 2);
+      },
+      enter: () => void adb(["shell", "input", "keyevent", "KEYCODE_ENTER"]),
+      read: () => screen()?.nodes ?? null,
+      settle: () => pause(3 * SECONDS),
+    });
+    if (!taken) throw refusal(`typing ${what} into its field did not take`, screen());
   }
 
   async function signIn(): Promise<void> {
@@ -270,9 +271,9 @@ export async function smoke({ aab: bundleFile, homeTab, reviewer: position, out:
     adb(["shell", "am", "start", "-W", "-n", `${app}/.MainActivity`]);
     const login = await reach("login", LOGIN_WITHIN, "the login screen");
     snapshot("1-login", login);
-    await typeInto(login, reviewer.email, "the email");
+    await typeInto(login, "login", reviewer.email, "the email");
     const code = await reach("code", CODE_WITHIN, "the code screen");
-    await typeInto(code, reviewer.code, "the code");
+    await typeInto(code, "code", reviewer.code, "the code");
     snapshot("2-home", await reach("home", HOME_WITHIN, `the ${homeTab} screen`));
     await pause(CRASH_WATCH);
     if (crashed()) throw refusal(`the app crashed on ${homeTab}`);
