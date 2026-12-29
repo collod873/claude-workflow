@@ -8,6 +8,8 @@ const LOGIN_TITLE = /^Log in( to |$)/;
 const EMAIL_CHOICE = "Continue with email";
 const CODE_TITLE = "Check your email";
 const CODE_REFUSALS = ["That code did not work", "That code has expired", "Too many tries"];
+const DEFAULT_NETWORK = /Active default network: (\d+)/;
+const VALIDATED = /[ &]VALIDATED\b/;
 const GREETING = /^(Hello|Good (morning|afternoon|evening))\b/;
 
 export interface Point {
@@ -65,6 +67,11 @@ export function whereIs(nodes: ScreenNode[], homeTab: string): Screen {
   if (says((text) => text === CODE_TITLE)) return "code";
   if (says((text) => LOGIN_TITLE.test(text))) return "login";
   return "loading";
+}
+
+export function hasInternet(connectivity: string): boolean {
+  const network = DEFAULT_NETWORK.exec(connectivity)?.[1];
+  return network !== undefined && connectivity.split("\n").some((line) => line.includes(`network{${network}}`) && VALIDATED.test(line));
 }
 
 export const shownText = (nodes: ScreenNode[]) =>

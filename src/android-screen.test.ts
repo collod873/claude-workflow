@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { emailChoice, fieldText, inputField, screenNodes, whereIs } from "./android-screen.ts";
+import { emailChoice, fieldText, hasInternet, inputField, screenNodes, whereIs } from "./android-screen.ts";
 
 const node = ({ kind = "android.widget.TextView", text = "", label = "", bounds = "[0,0][100,50]", clickable = false }) =>
   `<node index="0" text="${text}" resource-id="" class="${kind}" content-desc="${label}" clickable="${clickable}" bounds="${bounds}" />`;
@@ -48,5 +48,17 @@ describe("reading an app's screen from a UI Automator dump", () => {
     const nodes = shown(node({ kind: "android.widget.EditText", bounds: "[0,0][0,0]" }), emailField("review.client@ozees.app"));
     expect(inputField(nodes)).toEqual({ x: 542, y: 1683 });
     expect(fieldText(nodes)).toBe("review.client@ozees.app");
+  });
+});
+
+describe("whether the emulator is online", () => {
+  const agent = (id: number, capabilities: string) => `  NetworkAgentInfo{network{${id}}  handle{432902426637}  nc{[ Transports: WIFI Capabilities: ${capabilities} ]}}`;
+
+  it("waits through boot until the network in use has reached the internet", () => {
+    expect(hasInternet("")).toBe(false);
+    expect(hasInternet("Active default network: none")).toBe(false);
+    expect(hasInternet(`Active default network: 100\n${agent(100, "INTERNET&TRUSTED")}`)).toBe(false);
+    expect(hasInternet(`Active default network: 101\n${agent(100, "INTERNET&VALIDATED")}`)).toBe(false);
+    expect(hasInternet(`Active default network: 100\n${agent(100, "INTERNET&TRUSTED&VALIDATED&FOREGROUND")}`)).toBe(true);
   });
 });
