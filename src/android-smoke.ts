@@ -5,7 +5,7 @@ import { createServer } from "node:net";
 import { tmpdir, userInfo } from "node:os";
 import { delimiter, dirname, join, resolve } from "node:path";
 import { applicationId, Refused } from "./android-app.ts";
-import { emailChoice, type Screen, type ScreenNode, screenNodes, shownText, whereIs } from "./android-screen.ts";
+import { emailChoice, hasInternet, type Screen, type ScreenNode, screenNodes, shownText, whereIs } from "./android-screen.ts";
 import { typeUntilTaken } from "./android-typing.ts";
 import { markSmoked } from "./smoke-receipt.ts";
 
@@ -18,6 +18,7 @@ const THROWAWAY_PASSWORD = "android-smoke";
 const SIX_DIGITS = /^\d{6}$/;
 const SECONDS = 1000;
 const BOOT_WITHIN = 240 * SECONDS;
+const ONLINE_WITHIN = 90 * SECONDS;
 const LOGIN_WITHIN = 90 * SECONDS;
 const CODE_WITHIN = 45 * SECONDS;
 const HOME_WITHIN = 60 * SECONDS;
@@ -201,6 +202,15 @@ export async function smoke({ aab: bundleFile, homeTab, reviewer: position, out:
     throw refusal(`the emulator did not boot within ${BOOT_WITHIN / SECONDS}s`);
   }
 
+  async function online(): Promise<void> {
+    const deadline = Date.now() + ONLINE_WITHIN;
+    while (Date.now() < deadline) {
+      if (hasInternet(tryAdb(["shell", "dumpsys", "connectivity"]) ?? "")) return;
+      await pause(SECONDS);
+    }
+    throw refusal(`the emulator had no internet within ${ONLINE_WITHIN / SECONDS}s, so the app was never opened`);
+  }
+
   function settle(): void {
     for (const scale of ["window_animation_scale", "transition_animation_scale", "animator_duration_scale"]) {
       tryAdb(["shell", "settings", "put", "global", scale, "0"]);
@@ -264,6 +274,7 @@ export async function smoke({ aab: bundleFile, homeTab, reviewer: position, out:
     installSdkParts();
     const apk = await universalApk();
     await boot();
+    await online();
     settle();
     adb(["install", "-r", apk], { timeout: 180 * SECONDS });
     adb(["shell", "pm", "grant", app, "android.permission.POST_NOTIFICATIONS"]);
