@@ -43,7 +43,7 @@ runs:
       run: |
         hooks="$RUNNER_TEMP/agent-hooks"
         attempt=1
-        until "$GITHUB_WORKSPACE/bin/app-git" clone --quiet --depth 1 --branch main "https://github.com/$GITHUB_REPOSITORY_OWNER/agent-hooks" "$hooks" 2>"$RUNNER_TEMP/agent-hooks-clone.log"; do
+        until "$GITHUB_WORKSPACE/.github/actions/hooks/app-git" clone --quiet --depth 1 --branch main "https://github.com/$GITHUB_REPOSITORY_OWNER/agent-hooks" "$hooks" 2>"$RUNNER_TEMP/agent-hooks-clone.log"; do
           rm -rf "$hooks"
           if [ "$attempt" -ge 3 ]; then
             { printf '%s\n' "A job cannot fetch the owner's hooks after 3 tries"; cat "$RUNNER_TEMP/agent-hooks-clone.log"; } | tee "$RUNNER_TEMP/agent-hooks-unreachable.log" >&2

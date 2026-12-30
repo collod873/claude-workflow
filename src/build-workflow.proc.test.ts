@@ -313,7 +313,7 @@ describe("every job that spends a model is watched as it goes, read after it end
     const runnerTemp = scratch("runner-temp-");
     const ownTemp = scratch("own-temp-");
     const workspace = scratch("workspace-");
-    symlinkSync(join(REPO, "bin"), join(workspace, "bin"));
+    symlinkSync(join(REPO, ".github"), join(workspace, ".github"));
     const bin = join(runnerTemp, "bin");
     mkdirSync(bin);
     mkdirSync(join(runnerTemp, "agent-hooks"));

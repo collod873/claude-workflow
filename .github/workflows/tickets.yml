@@ -198,7 +198,7 @@ jobs:
           APP_TOKEN: ${{ steps.after-fix-app.outputs.token || steps.app.outputs.token }}
         run: |
           if [[ -n $(git rev-list origin/main..HEAD) ]]; then
-            "$GITHUB_WORKSPACE/bin/app-git" push --quiet --force origin "HEAD:refs/heads/$BRANCH"
+            "$GITHUB_WORKSPACE/.github/actions/hooks/app-git" push --quiet --force origin "HEAD:refs/heads/$BRANCH"
           fi
 
       - if: always() && steps.fix.outcome != 'skipped'

@@ -55,7 +55,7 @@ runs:
       run: |
         skills="$RUNNER_TEMP/agent-skills"
         attempt=1
-        until "$GITHUB_WORKSPACE/bin/app-git" clone --quiet --depth 1 "https://github.com/$GITHUB_REPOSITORY_OWNER/agent-skills" "$skills"; do
+        until "$GITHUB_WORKSPACE/.github/actions/hooks/app-git" clone --quiet --depth 1 "https://github.com/$GITHUB_REPOSITORY_OWNER/agent-skills" "$skills"; do
           rm -rf "$skills"
           if [ "$attempt" -ge 3 ]; then
             printf '%s\n' "A job cannot fetch the owner's skills after 3 tries, and a stage without his skills and bin tools hands the owner what it could not try" >&2
@@ -85,7 +85,7 @@ runs:
       run: |
         kit="$HOME/Claude Projects/design-kit"
         attempt=1
-        until "$GITHUB_WORKSPACE/bin/app-git" clone --quiet "https://github.com/$GITHUB_REPOSITORY_OWNER/design-kit" "$kit"; do
+        until "$GITHUB_WORKSPACE/.github/actions/hooks/app-git" clone --quiet "https://github.com/$GITHUB_REPOSITORY_OWNER/design-kit" "$kit"; do
           rm -rf "$kit"
           if [ "$attempt" -ge 3 ]; then
             printf '%s\n' "A ticket builder cannot clone design-kit after 3 tries, and without it kit-land cannot land a kit edit" >&2
@@ -111,7 +111,7 @@ runs:
       run: |
         config="$RUNNER_TEMP/claude-config"
         attempt=1
-        until "$GITHUB_WORKSPACE/bin/app-git" clone --quiet --depth 1 "https://github.com/$GITHUB_REPOSITORY_OWNER/claude-config" "$config"; do
+        until "$GITHUB_WORKSPACE/.github/actions/hooks/app-git" clone --quiet --depth 1 "https://github.com/$GITHUB_REPOSITORY_OWNER/claude-config" "$config"; do
           rm -rf "$config"
           if [ "$attempt" -ge 3 ]; then
             printf '%s\n' "A job cannot fetch the owner's claude-config after 3 tries" >&2
@@ -150,8 +150,8 @@ runs:
         captures="$RUNNER_TEMP/session-captures"
         mkdir -p "$captures" "$HOME/Claude Projects/transcripts"
         printf 'SESSION_CAPTURES=%s\n' "$captures" >>"$GITHUB_ENV"
-        "$GITHUB_WORKSPACE/bin/app-git" clone --quiet --depth 1 --filter=blob:none --sparse "https://github.com/$GITHUB_REPOSITORY_OWNER/transcripts" "$transcripts"
-        "$GITHUB_WORKSPACE/bin/app-git" -C "$transcripts" sparse-checkout set --no-cone '/*/*/session.md'
+        "$GITHUB_WORKSPACE/.github/actions/hooks/app-git" clone --quiet --depth 1 --filter=blob:none --sparse "https://github.com/$GITHUB_REPOSITORY_OWNER/transcripts" "$transcripts"
+        "$GITHUB_WORKSPACE/.github/actions/hooks/app-git" -C "$transcripts" sparse-checkout set --no-cone '/*/*/session.md'
         grep -lE '^project: .*(Workflow|claude-workflow|\.agents)' "$transcripts"/*/*/session.md | while read -r page; do
           cp "$page" "$captures/$(basename "$(dirname "$page")").md"
         done
