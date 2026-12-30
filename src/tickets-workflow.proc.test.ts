@@ -314,6 +314,18 @@ describe("a repo's tickets build through one caller file that holds only trigger
     for (const model of ranWith("claude")) expect(model).not.toContain(key.split("\n")[1]);
   });
 
+  it.each([["tickets.yml", "build"], ["specs.yml", "spec"]])("writes the App's key file in %s with the key in no command's arguments, since ps on the PC would print it (#1862)", (workflow, jobName) => {
+    const step = workflowJobs(workflow)[jobName]?.steps.find(({ id }) => id === "app-key");
+    const root = scratch("app-key-step-");
+    script(join(root, "bin", "jq"), `printf '%s\\n' "$@" >"${join(root, "jq-args")}"\nPATH=\${PATH#*:} exec jq "$@"\n`);
+
+    const ran = execute("bash", root, { PATH: `${join(root, "bin")}:${process.env.PATH}`, RUNNER_TEMP: root, CLIENT_ID: "Iv23liAppClient", KEY: "the-private-key" }, ["-e", "-c", step?.run ?? ""]);
+
+    expect(ran.status, ran.stderr).toBe(0);
+    expect(JSON.parse(readFileSync(join(root, "app-key.json"), "utf8"))).toEqual({ clientId: "Iv23liAppClient", key: "the-private-key" });
+    expect(readFileSync(join(root, "jq-args"), "utf8")).not.toContain("the-private-key");
+  });
+
   it("saves the builder's session from its build, red or green, which GitHub otherwise gives a read-only cache on an issue (#1180)", () => {
     const saving = Object.entries(workflowJobs("tickets.yml")).filter(([, job]) => job.steps.some((step) => step.uses?.startsWith("actions/cache/save@") === true));
 
