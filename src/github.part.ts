@@ -1,5 +1,6 @@
+import { spawnSync } from "node:child_process";
 import { join } from "node:path";
-import { BIN, NOISE, execute, ghArgv, scratch, script } from "./scenarios.ts";
+import { BIN, curlAsApp, NOISE, execute, ghArgv, harnessEnv, scratch, script } from "./scenarios.ts";
 import { declarePart } from "./part-files.ts";
 
 export function githubCall(refusals: string[], args = ["issue", "edit", "1202", "--add-label", "landing"]) {
@@ -11,6 +12,16 @@ export function githubCall(refusals: string[], args = ["issue", "edit", "1202", 
   );
   const run = () => execute(join(BIN, "github"), root, { PATH: `${join(root, "bin")}:${process.env.PATH}`, GH_RETRY_SECONDS: "0" }, args);
   return { run, calls };
+}
+
+export function appSignedCall(answers: string) {
+  const root = scratch("github-app-");
+  const signedAsApp = curlAsApp(root, answers);
+  const run = () => {
+    const { status, stdout, stderr } = spawnSync(join(BIN, "github"), ["--app-signed", "GET", "repos/collod873/Next/installation"], { cwd: root, env: { ...harnessEnv, PATH: `${join(root, "bin")}:${process.env.PATH}` }, input: "head.claims.signature", encoding: "utf8" });
+    return { status, stdout, stderr };
+  };
+  return { run, signedAsApp };
 }
 
 declarePart({

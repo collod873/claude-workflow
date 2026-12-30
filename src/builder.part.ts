@@ -3,7 +3,7 @@ import { join } from "node:path";
 import { handedOn, repaired } from "./builder.ts";
 import { handedOn as reviewing } from "./reviewer.ts";
 import { DIFF_CAP, LIST_CAP, TAIL_CAP, TICKET_CAP } from "./brief.ts";
-import { authored, BIN, bodyIn, execute, labelsJson, linesIn, FIXED_TICKET, ghArgv, git, NO_FILES, nulSplit, openedCases, type Parent, plant, refusedMark, type Said, scratch, script } from "./scenarios.ts";
+import { authored, BIN, bodyIn, curlAsApp, execute, labelsJson, linesIn, FIXED_TICKET, ghArgv, git, NO_FILES, nulSplit, openedCases, type Parent, plant, refusedMark, type Said, scratch, script } from "./scenarios.ts";
 import { OWNER } from "./spelled.ts";
 import { declarePart, HANDED_ON } from "./part-files.ts";
 
@@ -96,6 +96,7 @@ export function fixing({
   repo = "collod873/Lumaria",
   openTickets = [] as { number: number; title: string; body: string }[],
   appKeyFile = undefined as string | undefined,
+  mintRefused = false,
   filedState = "OPEN",
   archived = [] as string[],
   unsetKeys = "",
@@ -137,6 +138,7 @@ export function fixing({
   plant(root, "answer.jsonl", answering(answer));
   plant(root, "review.jsonl", answering(review));
   script(join(root, "bin", "npx"), npx);
+  const signedAsApp = curlAsApp(root, mintRefused ? `  *"access_tokens") printf '{"message":"Bad credentials"}\\n401' ;;` : "");
   script(
     join(root, "bin", "gh"),
     [
@@ -149,8 +151,6 @@ export function fixing({
       `  *"api"*"/actions/runs?created=<"*) printf '0\\n' ;;`,
       `  *"api"*"/actions/"*) printf '${checksRan.map((run) => `${run}\\n`).join("")}' ;;`,
       `  *"api"*"issues/${ticket}/comments"*) cat "${join(root, "on-ticket.json")}" ;;`,
-      "  *\"api\"*\"repos/{owner}/{repo}/installation\"*) printf '4242\\n' ;;",
-      "  *\"api\"*\"app/installations/4242/access_tokens\"*) printf 'minted-%s\\n' \"$n\" ;;",
       `  *"api repos/"*"/issues/"*"--jq .id"*) printf '4242\\n' ;;`,
       `  *"issue view 2807 --json state,url"*) printf 'OPEN https://github.com/collod873/Lumaria/pull/2807\\n' ;;`,
       `  *"issue view 1592 --json state,url"*) printf 'OPEN https://github.com/collod873/Lumaria/issues/1592\\n' ;;`,
@@ -198,6 +198,7 @@ export function fixing({
   return {
     body,
     session,
+    signedAsApp,
     handed: () => numbered(spent),
     hired: () => numbered(hires).map((argv) => argv.split("\0").filter((part) => part !== "")),
     marked: () => listed(marks),
@@ -220,7 +221,7 @@ export function fixing({
     captured: (name: string) => join(root, "captures", name),
     log: (...args: string[]) => git(session, "log", ...args),
     run: (...args: string[]) =>
-      execute(join(BIN, "fix"), session, { PATH: `${join(root, "bin")}:${process.env.PATH}`, HOME: home, MACHINE_BIN: machine, SESSION_CAPTURES: join(root, "captures"), STAGE_MINUTES: stageMinutes, UNSET_KEYS: unsetKeys, ...(calledFrom === undefined ? {} : { CALLED_FROM: calledFrom, GH_REPO: repo }), ...(appKeyFile === undefined ? {} : { APP_KEY_FILE: appKeyFile, GH_TOKEN: "job-token" }), ...(Object.keys(treePath).length === 0 ? {} : { TREE_PATH: join(root, "tree-bin") }) }, args.length === 0 ? [ticket] : args),
+      execute(join(BIN, "fix"), session, { PATH: `${join(root, "bin")}:${process.env.PATH}`, HOME: home, MACHINE_BIN: machine, SESSION_CAPTURES: join(root, "captures"), STAGE_MINUTES: stageMinutes, UNSET_KEYS: unsetKeys, ...(calledFrom === undefined ? {} : { CALLED_FROM: calledFrom, GH_REPO: repo }), ...(appKeyFile === undefined ? {} : { APP_KEY_FILE: appKeyFile, GH_TOKEN: "job-token", GH_REPO: repo }), ...(Object.keys(treePath).length === 0 ? {} : { TREE_PATH: join(root, "tree-bin") }) }, args.length === 0 ? [ticket] : args),
   };
 }
 

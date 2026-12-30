@@ -132,7 +132,7 @@ jobs:
           KEY: ${{ secrets.CORE_APP_PRIVATE_KEY }}
         run: |
           umask 077
-          jq -n --arg clientId "$CLIENT_ID" --arg key "$KEY" '{$clientId, $key}' >"$RUNNER_TEMP/app-key.json"
+          jq -n '{clientId: env.CLIENT_ID, key: env.KEY}' >"$RUNNER_TEMP/app-key.json"
 
       - id: schedule
         timeout-minutes: 1420

@@ -29,13 +29,26 @@ export function takenAppKey(): AppKey | undefined {
   return held;
 }
 
+export const appSigned = (method: "GET" | "POST", path: string): string[] => ["--app-signed", method, path];
+
+function fieldOf(answer: string, field: string): string | undefined {
+  try {
+    const held = (JSON.parse(answer) as Record<string, string | number | undefined>)[field];
+    return held === undefined ? undefined : String(held);
+  } catch {
+    return undefined;
+  }
+}
+
 function mintedAppToken(app: AppKey, gh: Gh, line: string): string {
-  const asApp = (args: string[]) => {
-    const got = gh(["api", "-H", `Authorization: Bearer ${appJwt(app)}`, ...args]);
-    return got.status === 0 && got.stdout.trim() !== "" ? got.stdout.trim() : unread(`a fresh App token could not be minted, ${line}`);
+  const answered = (request: string[], field: string, input?: string): string => {
+    const got = gh(request, input);
+    return (got.status === 0 ? fieldOf(got.stdout, field) : undefined) ?? unread(`a fresh App token could not be minted, ${line}`);
   };
-  const installation = asApp(["repos/{owner}/{repo}/installation", "--jq", ".id"]);
-  return asApp(["-X", "POST", `app/installations/${installation}/access_tokens`, "--jq", ".token"]);
+  const asApp = (request: string[], field: string) => answered(request, field, appJwt(app));
+  const repo = process.env.GH_REPO || answered(["api", "repos/{owner}/{repo}"], "full_name");
+  const installation = asApp(appSigned("GET", `repos/${repo}/installation`), "id");
+  return asApp(appSigned("POST", `app/installations/${installation}/access_tokens`), "token");
 }
 
 function gitConfigured(settings: [key: string, value: string][]): Record<string, string> {

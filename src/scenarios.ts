@@ -445,6 +445,32 @@ export function ghArgv(dir: string): { setup: string; calls: () => string[][] } 
   };
 }
 
+export const SENT_BEARER = /^header = "Authorization: Bearer (.+)"$/m;
+
+export function curlAsApp(root: string, answersFirst = "") {
+  const kept = join(root, "curl-calls");
+  mkdirSync(kept, { recursive: true });
+  script(
+    join(root, "bin", "curl"),
+    [
+      `n=$(( $(ls "${kept}" | grep -c '[.]sent$') + 1 ))`,
+      `cat >"${kept}/$n.sent"`,
+      `ps -ww -eo args >"${kept}/$n.ps"`,
+      'case "$*" in',
+      answersFirst,
+      `  *"/app/installations/4242/access_tokens") printf '{"token":"minted-%s"}\\n201' "$n" ;;`,
+      `  *"/repos/"*"/"*"/installation") printf '{"id":4242}\\n200' ;;`,
+      `  *) printf '{"message":"Not Found"}\\n404' ;;`,
+      "esac",
+      "",
+    ].join("\n"),
+  );
+  return () =>
+    readdirSync(kept)
+      .filter((name) => name.endsWith(".sent"))
+      .map((name) => ({ jwt: SENT_BEARER.exec(readFileSync(join(kept, name), "utf8"))?.[1] ?? "", listed: readFileSync(join(kept, name.replace(".sent", ".ps")), "utf8") }));
+}
+
 export const labelsJson = (file: string) => `printf '{"state":"%s","labels":[%s]}' "$(cat "${file}.state" 2>/dev/null || echo OPEN)" "$(sed 's/.*/{"name":"&"}/' "${file}" | paste -sd, -)"`;
 
 export const bodyIn = (args: string[]) => (args.includes("--body") ? (args[args.indexOf("--body") + 1] ?? "") : (args.find((arg) => arg.startsWith("body="))?.slice("body=".length) ?? ""));

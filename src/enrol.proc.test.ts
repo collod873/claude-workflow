@@ -1,3 +1,4 @@
+import { generateKeyPairSync } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
@@ -140,6 +141,24 @@ describe("bin/enrol leaves a repo with everything Lumaria was given by hand (#11
 
     expect(run().status).toBe(0);
     expect(writes().filter((call) => call.includes("installations"))).toEqual([]);
+  });
+
+  it("reads the App's installation with a JWT no process list shows (#1862)", () => {
+    const { run, signedAsApp } = enrolling(bare());
+
+    expect(run().status).toBe(0);
+    expect(signedAsApp().length).toBeGreaterThan(0);
+    for (const { jwt, listed } of signedAsApp()) {
+      expect(jwt).not.toBe("");
+      expect(listed).toContain("--app-signed");
+      expect(listed.includes(jwt)).toBe(false);
+    }
+  });
+
+  it("names GitHub's own refusal when it does not take the App's signature", () => {
+    const { run } = enrolling(bare({ appKey: generateKeyPairSync("rsa", { modulusLength: 2048, publicKeyEncoding: { type: "spki", format: "pem" }, privateKeyEncoding: { type: "pkcs8", format: "pem" } }).publicKey }));
+
+    expect(run().stderr).toContain("- the App's access: gh: A JSON web token could not be decoded (HTTP 401)\n");
   });
 
   it("refuses anything but one owner/name", () => {

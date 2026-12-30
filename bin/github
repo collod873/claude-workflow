@@ -8,13 +8,34 @@ if [[ ${1:-} == --missing-answers ]]; then
 else
   blip="$blip|$missing"
 fi
+request=gh
+signed_by_app() {
+  local answer code
+  answer=$(printf 'header = "Authorization: Bearer %s"\n' "$jwt" |
+    curl --silent --show-error --config - --request "$1" --header 'Accept: application/vnd.github+json' --write-out '\n%{http_code}' "https://api.github.com/$2") || return
+  code=${answer##*$'\n'}
+  answer=${answer%$'\n'*}
+  printf '%s\n' "$answer"
+  [[ $code == 2* ]] && return
+  if [[ $answer =~ \"message\":\ *\"([^\"]*)\" ]]; then
+    printf 'gh: %s (HTTP %s)\n' "${BASH_REMATCH[1]}" "$code" >&2
+  else
+    printf 'gh: HTTP %s\n' "$code" >&2
+  fi
+  return 1
+}
+if [[ ${1:-} == --app-signed ]]; then
+  shift
+  request=signed_by_app
+  IFS= read -r jwt
+fi
 tries=3
 wait=${GH_RETRY_SECONDS:-1}
 out=$(mktemp) && said=$(mktemp) || exit 1
 trap 'rm -f "$out" "$said"' EXIT
 
 for ((try = 1; ; try++)); do
-  gh "$@" >"$out" 2>"$said"
+  "$request" "$@" >"$out" 2>"$said"
   status=$?
   if ((status == 0 || try == tries)) || ! grep -q -i -E -e "$blip" "$said"; then
     cat "$out"

@@ -3,7 +3,7 @@ import { join } from "node:path";
 import { CHECK_PASSES } from "./builder.part.ts";
 import { LIST_CAP, onDisk, TAIL_CAP, TICKET_CAP } from "./brief.ts";
 import { builtNotDone, CARRY_ON, conflicted, handedOn, LEFT_UNNAMED, mergesRefused, nothingBuilt, ontoMovedSinceRebuild, OUT_OF_TIME, repaired, unrebased } from "./slice-builder.ts";
-import { BIN, execute, ghArgv, git, plant, scratch, script } from "./scenarios.ts";
+import { BIN, curlAsApp, execute, ghArgv, git, plant, scratch, script } from "./scenarios.ts";
 import { declarePart, HANDED_ON } from "./part-files.ts";
 
 export const SPEC = "1509";
@@ -69,7 +69,8 @@ export function slicing({
   });
   script(join(root, "bin", "check"), `printf 'check%s\\n' "\${*:+ $*}" >>"${at("check-calls")}"\n${envKept("check")}${check}`);
   script(join(root, "bin", "docker"), `printf '%s\\n' "$*" >>"${at("docker-calls")}"\ncase $1 in\n  port) printf '127.0.0.1:49153\\n' ;;\n  ps) cat "${root}/containers" 2>/dev/null ;;\nesac\n`);
-  script(join(root, "bin", "gh"), [setup, 'case "$*" in', "  *\"repos/{owner}/{repo}/installation\"*) printf '4242\\n' ;;", "  *\"app/installations/4242/access_tokens\"*) printf 'minted-%s\\n' \"$n\" ;;", `  *"issue create"*) printf '%s\\n' '${KIT_FILED}' ;;`, `  *"--jq .id"*) printf '4242\\n' ;;`, "esac", ""].join("\n"));
+  script(join(root, "bin", "gh"), [setup, 'case "$*" in', `  *"issue create"*) printf '%s\\n' '${KIT_FILED}' ;;`, `  *"--jq .id"*) printf '4242\\n' ;;`, "esac", ""].join("\n"));
+  curlAsApp(root);
   plant(root, `claude-${slice}.sh`, claude);
   script(
     join(root, "bin", "claude"),
@@ -90,7 +91,7 @@ export function slicing({
     readdirSync(dir)
       .sort((one, other) => Number(one) - Number(other))
       .map((call) => readFileSync(join(dir, call), "utf8"));
-  const env = { PATH: `${join(root, "bin")}:${process.env.PATH}`, HOME: home, TMPDIR: temp, RUNNER_TEMP: runnerTemp, GITHUB_RUN_ID: "7001", GITHUB_RUN_ATTEMPT: "1", GITHUB_REPOSITORY: "collod873/Lumaria", RUNNER_NAME: "GitHub Actions 7", STAGE_MINUTES: stageMinutes, UNSET_KEYS: unsetKeys, ...(appKeyFile === undefined ? {} : { APP_KEY_FILE: appKeyFile, GH_TOKEN: "job-token" }) };
+  const env = { PATH: `${join(root, "bin")}:${process.env.PATH}`, HOME: home, TMPDIR: temp, RUNNER_TEMP: runnerTemp, GITHUB_RUN_ID: "7001", GITHUB_RUN_ATTEMPT: "1", GITHUB_REPOSITORY: "collod873/Lumaria", RUNNER_NAME: "GitHub Actions 7", STAGE_MINUTES: stageMinutes, UNSET_KEYS: unsetKeys, ...(appKeyFile === undefined ? {} : { GH_REPO: "collod873/Lumaria", APP_KEY_FILE: appKeyFile, GH_TOKEN: "job-token" }) };
   const argv = (extra: string[]) => ["--spec", SPEC, "--slice", slice, "--brief", join(root, `brief-${slice}.md`), "--onto", ONTO, ...extra];
   return {
     tree,
