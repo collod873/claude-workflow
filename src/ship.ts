@@ -331,7 +331,7 @@ function fileFlake(sha: string, runId: number): void {
   const { steps, shown } = redOf(runId);
   const title = `Flaky in the ship's full check: ${steps.join(", ") || "no step named"}`;
   const why = [`> The full check was red on ${sha.slice(0, 7)}, then green on the same commit untouched, so that commit shipped. Found by ${runUrl()}.`, shown].join("\n\n");
-  const doneWhen = "- What made it red by chance is fixed at its cause, in this app, the runner or a shared tool, and proven by forcing the fault on demand, never by a count of green reruns.\n- The same cause is gone from the rest of this app.";
+  const doneWhen = "- The cause its log shows is fixed, in this app, the runner or a shared tool, with no rerun or reproduction asked for, and is gone from the rest of this app.\n- When the log shows no cause, the flaky test is deleted, or replaced by a simpler test of the same rule when it guards stakes (money, data, trust).";
   console.log(`Red once, then green: ${fileBug({ openAs: title, title, why, doneWhen })}`);
 }
 
