@@ -3,7 +3,7 @@ import { join } from "node:path";
 import { CHECK_PASSES } from "./builder.part.ts";
 import { LIST_CAP, onDisk, TAIL_CAP, TICKET_CAP } from "./brief.ts";
 import { builtNotDone, CARRY_ON, conflicted, handedOn, LEFT_UNNAMED, mergesRefused, nothingBuilt, ontoMovedSinceRebuild, OUT_OF_TIME, repaired, unrebased } from "./slice-builder.ts";
-import { BIN, execute, ghArgv, git, plant, scratch, script } from "./scenarios.ts";
+import { BIN, curlAsApp, execute, ghArgv, git, plant, scratch, script } from "./scenarios.ts";
 import { declarePart, HANDED_ON } from "./part-files.ts";
 
 export const SPEC = "1509";
@@ -69,7 +69,8 @@ export function slicing({
   });
   script(join(root, "bin", "check"), `printf 'check%s\\n' "\${*:+ $*}" >>"${at("check-calls")}"\n${envKept("check")}${check}`);
   script(join(root, "bin", "docker"), `printf '%s\\n' "$*" >>"${at("docker-calls")}"\ncase $1 in\n  port) printf '127.0.0.1:49153\\n' ;;\n  ps) cat "${root}/containers" 2>/dev/null ;;\nesac\n`);
-  script(join(root, "bin", "gh"), [setup, 'case "$*" in', "  *\"repos/{owner}/{repo}/installation\"*) printf '4242\\n' ;;", "  *\"app/installations/4242/access_tokens\"*) printf 'minted-%s\\n' \"$n\" ;;", `  *"issue create"*) printf '%s\\n' '${KIT_FILED}' ;;`, `  *"--jq .id"*) printf '4242\\n' ;;`, "esac", ""].join("\n"));
+  script(join(root, "bin", "gh"), [setup, 'case "$*" in', `  *"issue create"*) printf '%s\\n' '${KIT_FILED}' ;;`, `  *"--jq .id"*) printf '4242\\n' ;;`, "esac", ""].join("\n"));
+  curlAsApp(root);
   plant(root, `claude-${slice}.sh`, claude);
   script(
     join(root, "bin", "claude"),

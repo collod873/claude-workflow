@@ -1,6 +1,6 @@
 import { chmodSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { BIN, NOISE, PC_RUNS_ON, appKeys, execute, key, scratch } from "./scenarios.ts";
+import { BIN, NOISE, PC_RUNS_ON, appKeys, execute, key, linesIn, scratch, SENT_BEARER } from "./scenarios.ts";
 import { MACHINE, OWNER } from "./spelled.ts";
 import { declarePart } from "./part-files.ts";
 
@@ -109,15 +109,6 @@ else if (args[0] === "pr" && args[1] === "merge") {
   save();
 }
 else if (args[0] === "api" && route.startsWith("user/installations") && method === "GET") { process.stderr.write("gh: You must authenticate with an access token authorized to a GitHub App in order to list installations (HTTP 403)\n"); process.exit(1); }
-else if (args[0] === "api" && (route === "repos/" + repo + "/installation" || route === "users/collod873/installation")) {
-  const bearer = (args.find((arg) => arg.startsWith("Authorization: Bearer ")) ?? "").slice("Authorization: Bearer ".length);
-  const [head, body, signature] = bearer.split(".");
-  const signed = signature !== undefined && require("node:crypto").verify("RSA-SHA256", Buffer.from(head + "." + body), held.appKey, Buffer.from(signature, "base64url"));
-  const claims = signed ? JSON.parse(Buffer.from(body, "base64url").toString("utf8")) : {};
-  if (!signed || claims.iss !== "Iv23client" || claims.exp <= Date.now() / 1000) { process.stderr.write("gh: A JSON web token could not be decoded (HTTP 401)\n"); process.exit(1); }
-  if (route.startsWith("repos/") && held.selection !== "all" && !held.reached.includes(repo)) { process.stderr.write("gh: Not Found (HTTP 404)\n"); process.exit(1); }
-  out({ id: 77, repository_selection: held.selection });
-}
 else if (args[0] === "api" && method === "PUT" && route === "user/installations/77/repositories/" + held.id) {
   wrote();
   if (args.some((arg) => arg.startsWith("Authorization:"))) { process.stderr.write("gh: This endpoint only works for PATs (classic) (HTTP 403)\n"); process.exit(1); }
@@ -157,6 +148,22 @@ else if (args[0] === "label" && args[1] === "create") { wrote(); held.labels.pus
 else if (args[0] === "label" && args[1] === "edit") { wrote(); held.looks[args[2]] = { color: flag("--color"), description: flag("--description") }; save(); }
 else if (args[0] === "label" && args[1] === "delete") { wrote(); held.labels = held.labels.filter((name) => name !== args[2]); save(); }
 else { process.stderr.write("fake gh: unknown call " + said + "\n"); process.exit(9); }
+`;
+
+const FAKE_CURL = String.raw`
+const fs = require("node:fs");
+const held = JSON.parse(fs.readFileSync(process.env.HELD, "utf8"));
+const route = process.argv.at(-1).replace("https://api.github.com/", "");
+const answered = (status, body) => { process.stdout.write(JSON.stringify(body) + "\n" + status); process.exit(0); };
+const jwt = (${String(SENT_BEARER)}.exec(fs.readFileSync(0, "utf8")) ?? ["", ""])[1];
+fs.appendFileSync(process.env.HELD + ".signed", JSON.stringify({ jwt, listed: require("node:child_process").execFileSync("ps", ["-ww", "-eo", "args"], { encoding: "utf8" }) }) + "\n");
+const [head, body, signature] = jwt.split(".");
+const signed = signature !== undefined && require("node:crypto").verify("RSA-SHA256", Buffer.from(head + "." + body), held.appKey, Buffer.from(signature, "base64url"));
+const claims = signed ? JSON.parse(Buffer.from(body, "base64url").toString("utf8")) : {};
+if (!signed || claims.iss !== "Iv23client" || claims.exp <= Date.now() / 1000) answered(401, { message: "A JSON web token could not be decoded" });
+if (route === "repos/" + held.repo + "/installation" && held.selection !== "all" && !held.reached.includes(held.repo)) answered(404, { message: "Not Found" });
+if (route !== "repos/" + held.repo + "/installation" && route !== "users/collod873/installation") answered(404, { message: "Not Found" });
+answered(200, { id: 77, repository_selection: held.selection });
 `;
 
 export function bare(extra: Partial<Held> = {}): Held {
@@ -202,10 +209,13 @@ export function enrolling(held: Held, env: Record<string, string> = { CORE_APP_P
   writeFileSync(state, JSON.stringify(held));
   writeFileSync(join(root, "gh"), `#!/usr/bin/env node\n${FAKE_GH}`);
   chmodSync(join(root, "gh"), 0o755);
+  writeFileSync(join(root, "curl"), `#!/usr/bin/env node\n${FAKE_CURL}`);
+  chmodSync(join(root, "curl"), 0o755);
   const now = () => JSON.parse(readFileSync(state, "utf8")) as Held;
   return {
     run: (...args: string[]) => execute(join(BIN, "enrol"), root, { PATH: `${root}:${process.env.PATH}`, HELD: state, CORE_APP_PRIVATE_KEY: "", CLAUDE_CODE_OAUTH_TOKEN: "", CLAUDE_CODE_OAUTH_TOKEN_2: "", ...env }, args.length === 0 ? [held.repo] : args),
     held: now,
+    signedAsApp: () => linesIn(`${state}.signed`).map((line) => JSON.parse(line) as { jwt: string; listed: string }),
     writes: () => now().writes.map((args) => args.slice(0, 3).join(" ")),
   };
 }

@@ -1,7 +1,7 @@
 import { readFileSync } from "node:fs";
 import { basename, join } from "node:path";
 import { isMap, isScalar, type Node, parse, parseDocument } from "yaml";
-import { appJwt } from "./app-token.ts";
+import { appJwt, appSigned } from "./app-token.ts";
 import { FAST_CHECK, FULL_CHECK } from "./checks.ts";
 import { ALREADY_EXISTS, ENROLLED_CALLER, gh as github } from "./post.ts";
 import { flowOf, type Flow, type Job, offPc, PC_RUNS_ON, runnerJobs, WORKFLOW_FILE, WORKFLOWS } from "./pc-runner.ts";
@@ -72,16 +72,16 @@ function gh(args: string[], input?: string): string {
   return ran.stdout;
 }
 
-const read = <T>(args: string[]): T => JSON.parse(gh(args)) as T;
+const read = <T>(args: string[], input?: string): T => JSON.parse(gh(args, input)) as T;
 
 function once<T>(make: () => T): () => T {
   let made: { value: T } | undefined;
   return () => (made ??= { value: make() }).value;
 }
 
-function found<T>(args: string[]): T | undefined {
+function found<T>(args: string[], input?: string): T | undefined {
   try {
-    return read<T>(["--missing-answers", ...args]);
+    return read<T>(["--missing-answers", ...args], input);
   } catch (error) {
     if (error instanceof Refused && NOT_FOUND.test(error.message)) return undefined;
     throw error;
@@ -176,14 +176,14 @@ function enrolling(repo: string): { settings: Setting[]; forPc: () => string[] }
     return only;
   });
   const clientId = once(() => read<{ client_id: string }>(["api", `apps/${APP}`]).client_id);
-  const asApp = once(() => {
+  const jwt = once(() => {
     const key = process.env[KEY] ?? "";
     if (key === "") throw new Refused(`no ${KEY} in the environment to read the App's access with`);
-    return ["-H", `Authorization: Bearer ${appToken(clientId(), key)}`];
+    return appToken(clientId(), key);
   });
   const owner = repo.split("/")[0] ?? repo;
   const installation = () => {
-    const ours = found<{ id: number }>(["api", ...asApp(), `users/${owner}/installation`]);
+    const ours = found<{ id: number }>(appSigned("GET", `users/${owner}/installation`), jwt());
     if (ours === undefined) throw new Refused(`the App is not installed on ${owner}'s account: install it from https://github.com/apps/${APP}`);
     return ours;
   };
@@ -298,7 +298,7 @@ function enrolling(repo: string): { settings: Setting[]; forPc: () => string[] }
   const settings: Setting[] = [
     {
       name: "the App's access",
-      held: () => found(["api", ...asApp(), `repos/${repo}/installation`]) !== undefined,
+      held: () => found(appSigned("GET", `repos/${repo}/installation`), jwt()) !== undefined,
       set: () => void gh(["api", "-X", "PUT", `user/installations/${installation().id}/repositories/${held().id}`]),
     },
     {

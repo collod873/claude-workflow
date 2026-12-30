@@ -3,7 +3,7 @@ import { join } from "node:path";
 import { LIST_CAP, onDisk } from "./brief.ts";
 import { BRIEFS_CAP, ONE_REVIEWER_CAP, onTheBranch, OUT_OF_TIME } from "./finish.ts";
 import { STEP_TRAILER } from "./follow-ups.ts";
-import { authored, BIN, execute, labelsJson, linesIn, ghArgv, git, key, nulSplit, plant, type Said, scratch, script, wellFormedSpec } from "./scenarios.ts";
+import { authored, BIN, curlAsApp, execute, labelsJson, linesIn, ghArgv, git, key, nulSplit, plant, type Said, scratch, script, wellFormedSpec } from "./scenarios.ts";
 import { PAUSED } from "./spelled.ts";
 import { declarePart, HANDED_ON } from "./part-files.ts";
 import { SPEC_CAP } from "./ticket-shape.ts";
@@ -110,8 +110,6 @@ export function finishing({
       `printf '%s' "\${GH_TOKEN:-}" >"${tokens}/$n"`,
       'case "$*" in',
       gh,
-      "  *\"repos/{owner}/{repo}/installation\"*) printf '4242\\n' ;;",
-      "  *\"access_tokens\"*) printf 'minted-%s\\n' \"$n\" ;;",
       `  *"issue view"*"title,body,labels"*) cat "${join(root, "issue.json")}" ;;`,
       `  *"--json labels,state"*) ${labelsJson(join(root, "labels-at-land"))} ;;`,
       `  *"api"*"issues/974/comments"*) cat "${join(root, "comments.json")}" ;;`,
@@ -122,6 +120,7 @@ export function finishing({
       "",
     ].join("\n"),
   );
+  curlAsApp(root);
   script(join(bin, "check"), `printf '%s\\n' "$*" >>"${checks}"\n${check}`);
   script(join(bin, "docker"), `printf '%s\\n' "$*" >>"${join(root, "docker-calls")}"\ncase $1 in\n  port) printf '127.0.0.1:49153\\n' ;;\nesac\n`);
   script(join(bin, "mark"), `printf '%s\\n' "$*" >>"${marks}"\n`);

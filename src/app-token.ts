@@ -26,13 +26,25 @@ export function takenAppKey(): AppKey | undefined {
   return held;
 }
 
+export const appSigned = (method: "GET" | "POST", path: string): string[] => ["--app-signed", method, path];
+
+function fieldOf(answer: string, field: string): string | undefined {
+  try {
+    const held = (JSON.parse(answer) as Record<string, string | number | undefined>)[field];
+    return held === undefined ? undefined : String(held);
+  } catch {
+    return undefined;
+  }
+}
+
 export function freshAppToken(app: AppKey, gh: Gh, line: string): void {
-  const asApp = (args: string[]) => {
-    const got = gh(["api", "-H", `Authorization: Bearer ${appJwt(app)}`, ...args]);
-    return got.status === 0 && got.stdout.trim() !== "" ? got.stdout.trim() : unread(`a fresh App token could not be minted, ${line}`);
+  const asApp = (request: string[], field: string): string => {
+    const got = gh(request, appJwt(app));
+    return (got.status === 0 ? fieldOf(got.stdout, field) : undefined) ?? unread(`a fresh App token could not be minted, ${line}`);
   };
-  const installation = asApp(["repos/{owner}/{repo}/installation", "--jq", ".id"]);
-  const token = asApp(["-X", "POST", `app/installations/${installation}/access_tokens`, "--jq", ".token"]);
+  const repo = process.env.GH_REPO || process.env.GITHUB_REPOSITORY;
+  const installation = asApp(appSigned("GET", `repos/${repo}/installation`), "id");
+  const token = asApp(appSigned("POST", `app/installations/${installation}/access_tokens`), "token");
   Object.assign(process.env, {
     GH_TOKEN: token,
     GIT_CONFIG_COUNT: "2",

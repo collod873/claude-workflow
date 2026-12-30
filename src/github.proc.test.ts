@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { githubCall } from "./github.part.ts";
+import { appSignedCall, githubCall } from "./github.part.ts";
 
 function github(refusals: string[], args?: string[]) {
   const { run, calls } = githubCall(refusals, args);
@@ -46,6 +46,16 @@ describe("a GitHub call that fails on a blip is tried up to 3 times before its s
     expect(ran.tries()).toBe(1);
     expect(ran.stdout).toBe("partial\n");
     expect(ran.stderr).toBe("HTTP 422: Validation Failed\n");
+  });
+
+  it("signs every try of an App-signed call, since the first try reads the JWT off stdin (#1862)", () => {
+    const { run, signedAsApp } = appSignedCall(`  *) [ "$n" = 1 ] && printf '{"message":"Server Error"}\\n502' || printf '{"id":4242}\\n200' ;;`);
+
+    const ran = run();
+
+    expect(ran).toMatchObject({ status: 0, stdout: '{"id":4242}\n' });
+    expect(ran.stderr).toContain("gh: Server Error (HTTP 502)");
+    expect(signedAsApp().map(({ jwt }) => jwt)).toEqual(["head.claims.signature", "head.claims.signature"]);
   });
 
   it("takes a not-found as the answer of a call that asks for it, while still retrying its other blips", () => {

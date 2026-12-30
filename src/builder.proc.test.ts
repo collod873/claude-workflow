@@ -734,8 +734,8 @@ describe("a fresh reviewer reads each green build, fixes or approves it, and bin
   });
 
   it("lands on an App token minted before each bin/land, signed by a key the builder took off disk before any model ran, where Lumaria#1332's push failed on credentials past its job's first hour (#1504)", () => {
-    const { file, privateKey, publicKey } = appKeyed();
-    const { run, session, ranWith, calls } = fixing({ claude: FIXES, reviewer: REVIEWER_FIXES, land: LAND_REFUSES_ONCE, appKeyFile: file });
+    const { file, privateKey } = appKeyed();
+    const { run, session, ranWith } = fixing({ claude: FIXES, reviewer: REVIEWER_FIXES, land: LAND_REFUSES_ONCE, appKeyFile: file });
     git(session, "config", "http.https://github.com/.extraheader", "AUTHORIZATION: basic job-token");
 
     const result = run();
@@ -746,14 +746,24 @@ describe("a fresh reviewer reads each green build, fixes or approves it, and bin
     expect(envOf(refused, "GH_TOKEN")).toMatch(/^minted-\d+$/);
     expect(envOf(refused, "GH_TOKEN")).not.toBe(token);
     expect(githubHeaders(landed)).toEqual([`AUTHORIZATION: basic ${Buffer.from(`x-access-token:${token}`).toString("base64")}`]);
-    const bearers = calls().flatMap((args) => args.filter((arg) => arg.startsWith("Authorization: Bearer ")).map((arg) => arg.slice("Authorization: Bearer ".length)));
-    expect(bearers.length).toBeGreaterThan(0);
-    for (const jwt of bearers) expect(claimsSignedBy(jwt, publicKey)?.iss).toBe(APP_CLIENT_ID);
     const models = ranWith("claude");
     expect(models).toHaveLength(3);
     for (const model of models) {
       expect(model).not.toContain(privateKey.split("\n")[1]);
       expect(model).not.toContain(APP_CLIENT_ID);
+    }
+  });
+
+  it("mints with an App JWT no process list shows, since ps on the PC would print a key to every repo the App is installed on (#1862)", () => {
+    const { file, publicKey } = appKeyed();
+    const { run, signedAsApp } = fixing({ claude: FIXES, appKeyFile: file });
+
+    expect(run().status).toBe(0);
+    expect(signedAsApp().length).toBeGreaterThan(0);
+    for (const { jwt, listed } of signedAsApp()) {
+      expect(claimsSignedBy(jwt, publicKey)?.iss).toBe(APP_CLIENT_ID);
+      expect(listed).toContain("--app-signed");
+      expect(listed.includes(jwt)).toBe(false);
     }
   });
 
@@ -771,12 +781,12 @@ describe("a fresh reviewer reads each green build, fixes or approves it, and bin
   });
 
   it("ends red at unread, landing nothing, when no fresh App token can be minted after the builder ran (#1504)", () => {
-    const { run, landed } = fixing({ claude: FIXES, appKeyFile: appKeyed().file, unreadable: '*"access_tokens"*' });
+    const { run, landed } = fixing({ claude: FIXES, appKeyFile: appKeyed().file, mintRefused: true });
 
     const result = run();
 
     expect(result.status).toBe(1);
-    expect(result.stderr).toContain("a fresh App token could not be minted");
+    expect(result.stderr).toContain("a fresh App token could not be minted, so the build of #811 is not acted on");
     expect(landed()).toEqual([]);
   });
 
