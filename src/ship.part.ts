@@ -64,6 +64,15 @@ if (command === "api" && subcommand === "repos/{owner}/{repo}") {
   console.log(JSON.stringify({ full_name: "collod873/Shipped" }));
   process.exit(0);
 }
+const kit = process.argv.join(" ").match(/repos\\/collod873\\/design-kit\\/commits\\/(\\w+)\\/statuses/)?.[1];
+if (kit) {
+  appendFileSync(state + "/kit-asks", kit + " " + (process.env.GH_TOKEN ?? "") + "\\n");
+  if (existsSync(state + "/kit-unreadable")) process.exit(1);
+  const [mark, ...later] = read(state + "/kit-marks/" + kit, [null]);
+  if (later.length) writeFileSync(state + "/kit-marks/" + kit, JSON.stringify(later));
+  console.log(JSON.stringify([{ context: "other", state: "success" }, ...(mark ? [{ context: "whole", state: mark }] : [])]));
+  process.exit(0);
+}
 const sha = process.argv.join(" ").match(/head_sha=([0-9a-f]+)/)[1];
 const runs = read(state + "/runs/" + sha, []);
 const event = process.argv.join(" ").match(/[?&]event=([a-z_]+)/)?.[1];
@@ -92,7 +101,7 @@ export function shipping({ releaseBranch = true } = {}) {
   const { remote, session } = clonedOn(root, "main", ["base"]);
   const state = join(root, "gh-state");
   const waited = join(state, "waited");
-  for (const dir of ["runs", "plans", "in-turn"]) mkdirSync(join(state, dir), { recursive: true });
+  for (const dir of ["runs", "plans", "in-turn", "kit-marks"]) mkdirSync(join(state, dir), { recursive: true });
   const failedLog = join(state, "failed-log");
   writeFileSync(failedLog, failedCheckLog({ step: "integration", lines: ["PASS src/server/db/index.integration.test.ts", `^[[41m^[[1m ${RED_TEST_LINE.replace("FAIL ", "FAIL ^[[22m^[[49m")}`, "[ELIFECYCLE] Command failed with exit code 1."] }));
   mkdirSync(join(root, "bin"));
@@ -101,7 +110,7 @@ export function shipping({ releaseBranch = true } = {}) {
   const railwayDeploys = join(state, "railway-deploys");
   script(join(root, "bin", "railway"), `[ -f ${JSON.stringify(railwayDeploys)} ] || { echo "No linked project found" >&2; exit 1; }\ncat ${JSON.stringify(railwayDeploys)}\n`);
   script(join(root, "bin", "deploy-wait"), `printf %s "$1" >${JSON.stringify(waited)}\n`);
-  const shipEnv = (extra: Record<string, string>) => ({ HOME: root, GH_REPO: "", CORE_APP_PRIVATE_KEY: "", PATH: `${join(root, "bin")}:${process.env.PATH}`, SHIP_GH_STATE: state, SHIP_DEPLOY_DEADLINE_SECONDS: "0", SHIP_POLL_SECONDS: "0", GITHUB_OUTPUT: join(state, "outputs"), GITHUB_RUN_ID: "", GITHUB_EVENT_NAME: "", ...extra });
+  const shipEnv = (extra: Record<string, string>) => ({ HOME: root, GH_REPO: "", CORE_APP_PRIVATE_KEY: "", PATH: `${join(root, "bin")}:${process.env.PATH}`, SHIP_GH_STATE: state, SHIP_DEPLOY_DEADLINE_SECONDS: "0", SHIP_POLL_SECONDS: "0", SHIP_KIT_DEADLINE_SECONDS: "0", GITHUB_OUTPUT: join(state, "outputs"), GITHUB_RUN_ID: "", GITHUB_EVENT_NAME: "", ...extra });
   const recorded = (name: string) => (existsSync(join(state, name)) ? readFileSync(join(state, name), "utf8").trim().split("\n") : []);
   const land = (name: string, runs: ShipRun[] | null, file = name): string => {
     plant(session, file, name);
@@ -112,11 +121,19 @@ export function shipping({ releaseBranch = true } = {}) {
     writeFileSync(join(state, "runs", sha), JSON.stringify((runs ?? []).map((ciRun, at) => ({ id: at + 1, ...ciRun }))));
     return sha;
   };
+  const landKit = (kit: string, marks: (string | null)[]): string => {
+    writeFileSync(join(state, "kit-marks", kit), JSON.stringify(marks));
+    plant(session, "kit/KIT.json", JSON.stringify({ commit: kit }));
+    return land(`takes-${kit}`, FULL_CHECK_PASSED);
+  };
   const live = land("live", FULL_CHECK_PASSED);
   if (releaseBranch) git(session, "push", "--quiet", "origin", "HEAD:refs/heads/release");
   return {
     live,
     land,
+    landKit,
+    kitUnreadable: () => writeFileSync(join(state, "kit-unreadable"), ""),
+    kitAsks: () => recorded("kit-asks").filter(Boolean),
     onlyTheAppMovesRelease: () =>
       script(
         join(remote, "hooks", "update"),
