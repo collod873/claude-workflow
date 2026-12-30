@@ -1,11 +1,11 @@
 {
- "source": "collod873/agent-hooks@37a19a160a93ebb5e5111395f37b61377c6147b1",
+ "source": "collod873/agent-hooks@fcaa184dff1478082d994d4254af6f4b5ac93175",
  "layer": "typescript",
  "files": {
   "ci.yml": "218ad8922db4b93e9cbe0625719db31bd29e48c6cc19d2ec6f77e6aad66a7d46",
   "dependabot-pr": "148bde985d459e6dc999a9771e5dd000c508fd66dea7b146d5c3dac982aefe40",
   "run": "3fd3fb152e55d1e47bc3c401c866ac9fa7763a1f20afef4cf4b3a5a4459bf68e",
-  "security/leaks": "415e2fcf7ff28fbe088ec725b5a566d545179faf02fcf826383f15deb5ed1377",
+  "security/leaks": "4155e803b85ee1720fcaa453aea6ff0049c2f97600d28aefe841538f6855da46",
   "security/tools.py": "3cf205dc74550decbd04f9d35f9ceda812d50bcee14400cc642b1817049e6de0",
   "security/vulns": "e05e318b3af7953e81112bd30fe1980ea7dac40aa52ff486db9c1a073f614cc9",
   "typescript/closure.mjs": "53bab865fc96eb206a02532a3833c2198a24c1fdda6e65d7456ae7d04e77f992",

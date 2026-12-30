@@ -17,13 +17,49 @@ OWN_CONFIG = ".gitleaks.toml"
 IGNORES = ".gitleaksignore"
 SUBMODULE = "160000"
 
+DATABASE_SCHEMES = ("postgres", "postgresql", "postgis", "pgsql", "cockroachdb", "mysql", "mysql2", "mariadb", "mongodb",
+                    "redis", "rediss", "valkey", "valkeys")
+DATABASE_ADDRESS = (rf"(?i)\b(?:{'|'.join(DATABASE_SCHEMES)})(?:\+[a-z0-9]+)?:(?:\\?/){{2}}"
+                    r"(?:\$\{[^\s{}]*\}|[^\s:/'\x22`])*:([^\s/'\x22`]+)@(?:\$\{[^\s{}]*\}|[a-z0-9._:,$%{}\[\]-])*")
+THIS_PC = (r"(?:[a-z0-9-]+\.)*localhost|127(?:\.\d+){3}|0\.0\.0\.0|\[(?:::1?|(?:0:){7}1)\]"
+           r"|(?:host|gateway)\.docker\.internal|host\.containers\.internal")
+CONTAINER_NAME = r"[a-z0-9_-]+"
+NEARBY_NAME = rf"(?:{THIS_PC}|{CONTAINER_NAME})"
+NEARBY_HOST = rf"(?:{NEARBY_NAME}|\$\{{\w+:?-{NEARBY_NAME}\}})(?::[^,@]*)?"
+NEARBY_ADDRESS = rf"(?i)@{NEARBY_HOST}(?:,{NEARBY_HOST})*[.,:\]}}]*$"
+PLACEHOLDER_WORD = (r"(?:your|my|the|new|enter|insert|db|database|app|user|username|root|admin|pg|postgres|mysql|mongo|redis"
+                    r"|password|passwd|pass|pwd|pw|secret|change|changeme|changeit|me|this|replace|removed|example"
+                    r"|placeholder|redacted|hidden|dummy|fake|test|dev|local|here|x+|\*+|\.+|•+|…)")
+PLACEHOLDER = rf"[<\[({{_*]*{PLACEHOLDER_WORD}(?:[-_]?{PLACEHOLDER_WORD})*[>\])}}_*]*"
+PLAIN_VARIABLE = r"\$+(?:env:)?[a-z_]\w*"
+SHELL_FALLBACK = rf"\$\{{\w+:?[-=](?:{PLACEHOLDER}|{PLAIN_VARIABLE})?\}}"
+INTERPOLATION = r"\$\{[^\w{}]*\w+(?:[^\w{}:=-][^{}]*|:?\?[^{}]*)?\}"
+VARIABLE = (rf"(?:{SHELL_FALLBACK}|{INTERPOLATION}|{PLAIN_VARIABLE}|\$\([^()]*\)"
+            r"|\\*\$?\{\{[^{}]*\}\}|#?\{[^{}]*\}|%s|%\(\w+\)s)")
+NO_PASSWORD = rf"(?i)^(?:{PLACEHOLDER}|{VARIABLE}+)$"
+DATABASE_RULE = f"""
+[[rules]]
+id = "database-address-password"
+description = "A database address with its password in it"
+regex = {json.dumps(DATABASE_ADDRESS)}
+secretGroup = 1
+keywords = {json.dumps(DATABASE_SCHEMES)}
+
+[[rules.allowlists]]
+regexTarget = "match"
+regexes = [{json.dumps(NEARBY_ADDRESS)}]
+
+[[rules.allowlists]]
+regexes = [{json.dumps(NO_PASSWORD)}]
+"""
+
 
 def config(rules: Path, scratch: Path) -> Path:
     own = rules / OWN_CONFIG
     base = f'path = "{own}"' if own.is_file() else "useDefault = true"
     manifests = ", ".join(f"'^{re.escape(name)}$'" for name in SYNC_MANIFESTS)
     written = scratch / "gitleaks.toml"
-    written.write_text(f"[extend]\n{base}\n\n[[allowlists]]\npaths = [{manifests}]\n")
+    written.write_text(f"[extend]\n{base}\n\n[[allowlists]]\npaths = [{manifests}]\n{DATABASE_RULE}")
     return written
 
 
