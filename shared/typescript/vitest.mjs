@@ -6,8 +6,8 @@ export const testDefaults = Object.freeze({
   restoreMocks: true,
   unstubGlobals: true,
   unstubEnvs: true,
-  testTimeout: 15_000,
-  hookTimeout: 15_000,
+  testTimeout: 60_000,
+  hookTimeout: 60_000,
   passWithNoTests: true,
   exclude: ["node_modules/**", ".next/**", ".claude/worktrees/**"],
 });

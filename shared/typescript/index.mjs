@@ -16,6 +16,8 @@ export const ALWAYS_IGNORED = [".claude/worktrees/**", "shared/**"];
 const TESTS = ["**/*.{test,spec}.{js,jsx,mjs,cjs,ts,tsx,mts,cts}"];
 const PROCESS_TESTS = ["**/*.proc.test.*"];
 const CONFIGS = ["**/*.config.*"];
+const DEV_ROUTES = ["**/api/dev/**"];
+const PROXIES_NEXT_MAKES_RELATIVE = ["{,src/}{proxy,middleware}.{js,ts}"];
 const UNUSED_IGNORED = "^_";
 
 export function shared(blocks) {
@@ -112,6 +114,10 @@ function sharedRules(settled) {
     scoped("config-predicts-environment", "config-predicts-environment", settled.configs),
     scoped("no-top-level-global-write", "no-top-level-global-write", {
       files: settled.globalWrites,
+    }),
+    scoped("no-redirect-to-request-address", "no-redirect-to-request-address", {
+      files: SOURCES,
+      ignores: [...DEV_ROUTES, ...PROXIES_NEXT_MAKES_RELATIVE],
     }),
     ...optional(settled.production, (production) => [
       scoped("no-dev-dependency-import", "no-dev-dependency-import", production, {

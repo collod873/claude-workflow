@@ -1,9 +1,6 @@
-const MACHINE_READS = new Set(["loadavg", "cpus", "availableParallelism"]);
+import { keyName } from "./key-name.mjs";
 
-function keyName(node, computed) {
-  if (!computed && node.type === "Identifier") return node.name;
-  return node.type === "Literal" ? node.value : null;
-}
+const MACHINE_READS = new Set(["loadavg", "cpus", "availableParallelism"]);
 
 export function isProcessEnv(node) {
   return (
