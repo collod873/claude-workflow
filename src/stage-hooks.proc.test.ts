@@ -72,7 +72,8 @@ describe("the hooks action's fetch survives a transient clone failure (#849)", (
       env: {
         ...process.env,
         PATH: `${join(root, "bin")}:${process.env.PATH}`,
-        HOOKS_TOKEN: "hooks-token",
+        APP_TOKEN: "hooks-token",
+        GITHUB_WORKSPACE: REPO,
         RUNNER_TEMP: runnerTemp,
       },
       encoding: "utf8",
