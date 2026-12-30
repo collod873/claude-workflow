@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { FULL_CHECK_PASSED, RED_TEST_LINE, failedCheckLog, servingProduction, shipping } from "./ship.part.ts";
+import { key } from "./scenarios.ts";
 import { bugRefusals } from "./ticket-shape.ts";
 
 async function shippingApp() {
@@ -384,6 +385,23 @@ describe("bin/ship rolls production back with --to and leaves it there until som
     expect(rolledBack.status).toBe(0);
     expect(release()).toBe(live);
     expect(rolledBack.stdout).toContain("0300_new_column.sql");
+  });
+
+  it("moves release as the machine's App, forward and back, where GitHub refuses everyone else (#1857)", async () => {
+    const { land, ship, runAsync, release, live, production, onlyTheAppMovesRelease } = await shippingApp();
+    const asApp = (...args: string[]) => runAsync(args, { SHIP_HEALTH_URL: production.healthUrl, CORE_APP_PRIVATE_KEY: key() });
+    onlyTheAppMovesRelease();
+    const next = land("next", FULL_CHECK_PASSED);
+
+    const refused = await ship();
+    expect(refused.status).toBe(1);
+    expect(refused.stderr).toContain("Cannot update this protected ref");
+    expect(release()).toBe(live);
+
+    expect(await asApp()).toMatchObject({ status: 0 });
+    expect(release()).toBe(next);
+    expect(await asApp("--to", live)).toMatchObject({ status: 0 });
+    expect(release()).toBe(live);
   });
 
   it("refuses a forward --to commit that is not green", async () => {

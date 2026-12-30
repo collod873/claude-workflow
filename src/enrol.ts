@@ -3,8 +3,9 @@ import { basename, join } from "node:path";
 import { isMap, isScalar, type Node, parse, parseDocument } from "yaml";
 import { appJwt } from "./app-token.ts";
 import { FAST_CHECK, FULL_CHECK } from "./checks.ts";
-import { ALREADY_EXISTS, ENROLLED_CALLER, gh as github } from "./post.ts";
+import { ALREADY_EXISTS, ENROLLED_CALLER, gh as github, MISSING } from "./post.ts";
 import { flowOf, type Flow, type Job, offPc, PC_RUNS_ON, runnerJobs, WORKFLOW_FILE, WORKFLOWS } from "./pc-runner.ts";
+import { asRuled, RELEASE, RELEASE_RULED, releaseRefusals, rulesetsOf } from "./rulesets.ts";
 import { LABELS, MACHINE } from "./spelled.ts";
 
 const ROOT = join(import.meta.dirname, "..");
@@ -15,7 +16,6 @@ const CHECK = FAST_CHECK;
 const BRANCH = "enrol/caller";
 const KEY = "CORE_APP_PRIVATE_KEY";
 const APP = MACHINE.replace(/\[bot\]$/, "");
-const NOT_FOUND = /\(HTTP 404\)/;
 const FORBIDDEN = /\(HTTP 403\)/;
 const HANDED = "ci: hand this repo's tickets to the machine";
 const CALLER_SETTING = "the caller file, check-job rule and pre-push";
@@ -23,7 +23,8 @@ const RETIRED_REVIEWS = ["tickets / review", "review"];
 const UNREVIEWED_SETTING = `main requiring no ${RETIRED_REVIEWS.join(" or ")}, since the reviewer lands what it reviews`;
 const RETIRED_LABELS = ["queued", "resolving", "landing"];
 const UNLABELLED_SETTING = `no ${RETIRED_LABELS.join(", ")} label, since one run builds, reviews and lands a ticket`;
-const CALLER_ONLY = "--caller";
+const RELEASE_SETTING = `${RELEASE}, where the app deploys from it, moved only by the machine's App and only to a commit that passed ${CHECK}`;
+const MODES: Record<string, string[]> = { "--caller": [CALLER_SETTING, UNREVIEWED_SETTING, UNLABELLED_SETTING], "--release": [RELEASE_SETTING] };
 const LINE_LIMIT = 200;
 const SHOWN = 4;
 const MOST_SHOWN = 5;
@@ -83,7 +84,7 @@ function found<T>(args: string[]): T | undefined {
   try {
     return read<T>(["--missing-answers", ...args]);
   } catch (error) {
-    if (error instanceof Refused && NOT_FOUND.test(error.message)) return undefined;
+    if (error instanceof Refused && MISSING.test(error.message)) return undefined;
     throw error;
   }
 }
@@ -281,6 +282,15 @@ function enrolling(repo: string): { settings: Setting[]; forPc: () => string[] }
     return carries() ? undefined : { waits: url, opened: true };
   };
 
+  const releaseRulesets = once(() => rulesetsOf(repo, (path) => read(["api", path])));
+  const ruleRelease = () => {
+    for (const [name, ruled] of RELEASE_RULED) {
+      const id = releaseRulesets().find((ruleset) => ruleset.name === name)?.id;
+      const to = id === undefined ? ["POST", `repos/${repo}/rulesets`] : ["PUT", `repos/${repo}/rulesets/${id}`];
+      gh(["api", "-X", ...to, "--input", "-"], JSON.stringify(asRuled(name, ruled)));
+    }
+  };
+
   const forPc = () => {
     try {
       const gaps = flows().flatMap(({ path, text }) => pcGaps(path, text).map((line) => line.slice(0, LINE_LIMIT)));
@@ -351,6 +361,11 @@ function enrolling(repo: string): { settings: Setting[]; forPc: () => string[] }
       },
     },
     {
+      name: RELEASE_SETTING,
+      held: () => found(["api", `repos/${repo}/branches/${RELEASE}`]) === undefined || releaseRefusals(releaseRulesets()).length === 0,
+      set: ruleRelease,
+    },
+    {
       name: CALLER_SETTING,
       held: () => carries(),
       set: () => (rules().some(({ type }) => type === "pull_request") ? throughPr() : write()),
@@ -371,13 +386,13 @@ function enrolling(repo: string): { settings: Setting[]; forPc: () => string[] }
   return { settings, forPc };
 }
 
-function enrol(repo: string, callerOnly: boolean): number {
+function enrol(repo: string, mode: string | undefined): number {
   const set: string[] = [];
   const waiting: string[] = [];
   const refused: string[] = [];
   const told: string[] = [];
   const { settings, forPc } = enrolling(repo);
-  for (const setting of settings.filter(({ name }) => !callerOnly || name === CALLER_SETTING || name === UNREVIEWED_SETTING || name === UNLABELLED_SETTING)) {
+  for (const setting of settings.filter(({ name }) => mode === undefined || MODES[mode]?.includes(name))) {
     try {
       const waits = setting.waits?.();
       if (waits !== undefined) told.push(`enrol: ${repo}: ${waits}`);
@@ -402,12 +417,12 @@ function enrol(repo: string, callerOnly: boolean): number {
   if (waiting.length > 0) console.log([`enrol: ${repo} is enrolled once its PR merges, ${set.length} settings set:`, ...waiting].join("\n"));
   else console.log(set.length === 0 ? `enrol: ${repo} was already enrolled, nothing changed` : `enrol: ${repo} enrolled, ${set.length} settings set`);
   for (const line of told) console.log(line);
-  if (!callerOnly) for (const line of forPc()) console.log(line);
+  if (mode === undefined) for (const line of forPc()) console.log(line);
   return 0;
 }
 
 if (import.meta.main) {
   const [repo, mode] = process.argv.slice(2);
   if (repo === undefined) throw new Error("no repo in the arguments");
-  process.exit(enrol(repo, mode === CALLER_ONLY));
+  process.exit(enrol(repo, mode));
 }

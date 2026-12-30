@@ -1,6 +1,7 @@
 import { chmodSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { BIN, NOISE, PC_RUNS_ON, appKeys, execute, key, scratch } from "./scenarios.ts";
+import { type asRuled } from "./rulesets.ts";
 import { MACHINE, OWNER } from "./spelled.ts";
 import { declarePart } from "./part-files.ts";
 
@@ -27,6 +28,8 @@ interface Held {
   looks: Record<string, { color: string; description: string }>;
   appKey: string;
   rules: { type: string; ruleset_id?: number; parameters?: unknown }[];
+  releaseBranch: boolean;
+  releaseRulesets: ReturnType<typeof asRuled>[];
   refused: Record<string, string>;
   writes: string[][];
 }
@@ -126,7 +129,21 @@ else if (args[0] === "api" && method === "PUT" && route === "user/installations/
 }
 else if (args[0] === "api" && route === "apps/${MACHINE.replace("[bot]", "")}") out({ client_id: "Iv23client" });
 else if (args[0] === "api" && route === "repos/" + repo + "/rules/branches/main") out(held.rules);
-else if (args[0] === "api" && method === "POST" && route === "repos/" + repo + "/rulesets") { wrote(); held.rules.push(...JSON.parse(stdin()).rules); held.writes.at(-1).push("ruleset"); save(); out({}); }
+else if (args[0] === "api" && route === "repos/" + repo + "/branches/release") {
+  if (!held.releaseBranch) { process.stderr.write("gh: Branch not found (HTTP 404)\n"); process.exit(1); }
+  out({ name: "release" });
+}
+else if (args[0] === "api" && method === "GET" && route === "repos/" + repo + "/rulesets") out(held.releaseRulesets.map(({ name }, at) => ({ id: 100 + at, name })));
+else if (args[0] === "api" && method === "GET" && /[/]rulesets[/]1\d\d$/.test(route)) out({ id: Number(route.slice(-3)), ...held.releaseRulesets[Number(route.slice(-3)) - 100] });
+else if (args[0] === "api" && method === "PUT" && /[/]rulesets[/]1\d\d$/.test(route)) { wrote(); held.releaseRulesets[Number(route.slice(-3)) - 100] = JSON.parse(stdin()); save(); out({}); }
+else if (args[0] === "api" && method === "POST" && route === "repos/" + repo + "/rulesets") {
+  wrote();
+  const made = JSON.parse(stdin());
+  if (made.conditions.ref_name.include.includes("refs/heads/release")) held.releaseRulesets.push(made);
+  else { held.rules.push(...made.rules); held.writes.at(-1).push("ruleset"); }
+  save();
+  out({});
+}
 else if (args[0] === "api" && method === "GET" && route.startsWith("repos/" + repo + "/rulesets/")) {
   const id = Number(route.split("/").at(-1));
   const rules = held.rules.filter((rule) => rule.ruleset_id === id);
@@ -177,6 +194,8 @@ export function bare(extra: Partial<Held> = {}): Held {
     looks: {},
     appKey: appKeys().publicKey,
     rules: [],
+    releaseBranch: false,
+    releaseRulesets: [],
     refused: {},
     writes: [],
     ...extra,

@@ -60,6 +60,7 @@ jobs:
         working-directory: tree
         env:
           GH_TOKEN: ${{ github.token }}
+          CORE_APP_PRIVATE_KEY: ${{ secrets.CORE_APP_PRIVATE_KEY }}
           SHIP_HEALTH_URL: ${{ inputs.health-url }}
           SHIP_SERVICE: ${{ inputs.service }}
           SHIP_CHECK_DEADLINE_SECONDS: "2400"

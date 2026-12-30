@@ -5,6 +5,9 @@ import { type Gh, unread } from "./post.ts";
 const JWT_LIFE = 540;
 const GITHUB_HEADER = "http.https://github.com/.extraheader";
 
+export const APP_ID = 4977880;
+const GITHUB_OVER_SSH = ["git@github.com:", "ssh://git@github.com/"];
+
 export interface AppKey {
   clientId: string;
   key: string;
@@ -26,19 +29,30 @@ export function takenAppKey(): AppKey | undefined {
   return held;
 }
 
-export function freshAppToken(app: AppKey, gh: Gh, line: string): void {
+function mintedAppToken(app: AppKey, gh: Gh, line: string): string {
   const asApp = (args: string[]) => {
     const got = gh(["api", "-H", `Authorization: Bearer ${appJwt(app)}`, ...args]);
     return got.status === 0 && got.stdout.trim() !== "" ? got.stdout.trim() : unread(`a fresh App token could not be minted, ${line}`);
   };
   const installation = asApp(["repos/{owner}/{repo}/installation", "--jq", ".id"]);
-  const token = asApp(["-X", "POST", `app/installations/${installation}/access_tokens`, "--jq", ".token"]);
-  Object.assign(process.env, {
-    GH_TOKEN: token,
-    GIT_CONFIG_COUNT: "2",
-    GIT_CONFIG_KEY_0: GITHUB_HEADER,
-    GIT_CONFIG_VALUE_0: "",
-    GIT_CONFIG_KEY_1: GITHUB_HEADER,
-    GIT_CONFIG_VALUE_1: `AUTHORIZATION: basic ${Buffer.from(`x-access-token:${token}`).toString("base64")}`,
-  });
+  return asApp(["-X", "POST", `app/installations/${installation}/access_tokens`, "--jq", ".token"]);
+}
+
+function gitConfigured(settings: [key: string, value: string][]): Record<string, string> {
+  return Object.fromEntries([["GIT_CONFIG_COUNT", String(settings.length)], ...settings.flatMap(([key, value], at) => [[`GIT_CONFIG_KEY_${at}`, key], [`GIT_CONFIG_VALUE_${at}`, value]])]) as Record<string, string>;
+}
+
+const headerFor = (token: string): [string, string][] => [
+  [GITHUB_HEADER, ""],
+  [GITHUB_HEADER, `AUTHORIZATION: basic ${Buffer.from(`x-access-token:${token}`).toString("base64")}`],
+];
+
+export function freshAppToken(app: AppKey, gh: Gh, line: string): void {
+  const token = mintedAppToken(app, gh, line);
+  Object.assign(process.env, { GH_TOKEN: token, ...gitConfigured(headerFor(token)) });
+}
+
+export function gitAsApp(key: string, gh: Gh, line: string): Record<string, string> {
+  const overHttps = GITHUB_OVER_SSH.map((remote): [string, string] => ["url.https://github.com/.insteadOf", remote]);
+  return gitConfigured([...headerFor(mintedAppToken({ clientId: String(APP_ID), key }, gh, line)), ...overHttps]);
 }

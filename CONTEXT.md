@@ -58,8 +58,8 @@ _Avoid_: self-checkout, same tree
 
 **Enrol**:
 Give a repo everything its tickets need to build: in one PR, the caller file,
-the **check-job rule** (`shared/ci.yml`'s `check` job `if` and `name`; enrol's own PR still runs it) on
-that CI's, and no pre-push, since `bin/land` is the gate; the App's reach, client id and keys, every label the machine spells, auto-merge, and main taking changes only by a PR passing `check`. This repo's `Enrol` workflow re-enrols them on each push to main.
+the **check-job rule** (`shared/ci.yml`'s `check` job `if` and `name`) on
+that CI's, and no pre-push, since `bin/land` is the gate; the App's reach, client id and keys, every label the machine spells, auto-merge, main taking changes only by a PR passing `check`, and `release` only the App's push of a checked commit. `Enrol` redoes it on each push to main.
 `bin/enrol <repo>` sets what is missing and names what it could not.
 _Avoid_: onboard, install, register
 
