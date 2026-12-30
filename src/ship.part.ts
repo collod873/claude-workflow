@@ -3,7 +3,7 @@ import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { createServer } from "node:http";
 import { join } from "node:path";
 import { onTestFinished } from "vitest";
-import { BIN, clonedOn, execute, git, harnessEnv, plant, scratch, script, type Run } from "./scenarios.ts";
+import { BIN, clonedOn, curlAsApp, execute, git, harnessEnv, plant, scratch, script, type Run } from "./scenarios.ts";
 import { declarePart } from "./part-files.ts";
 
 interface ShipRun {
@@ -60,6 +60,10 @@ if (command === "run" && subcommand === "view") {
   process.stdout.write(readFileSync(state + "/failed-log", "utf8"));
   process.exit(0);
 }
+if (command === "api" && subcommand === "repos/{owner}/{repo}") {
+  console.log(JSON.stringify({ full_name: "collod873/Shipped" }));
+  process.exit(0);
+}
 const sha = process.argv.join(" ").match(/head_sha=([0-9a-f]+)/)[1];
 const runs = read(state + "/runs/" + sha, []);
 const event = process.argv.join(" ").match(/[?&]event=([a-z_]+)/)?.[1];
@@ -93,10 +97,11 @@ export function shipping({ releaseBranch = true } = {}) {
   writeFileSync(failedLog, failedCheckLog({ step: "integration", lines: ["PASS src/server/db/index.integration.test.ts", `^[[41m^[[1m ${RED_TEST_LINE.replace("FAIL ", "FAIL ^[[22m^[[49m")}`, "[ELIFECYCLE] Command failed with exit code 1."] }));
   mkdirSync(join(root, "bin"));
   writeFileSync(join(root, "bin", "gh"), SHIP_GH, { mode: 0o755 });
+  curlAsApp(root);
   const railwayDeploys = join(state, "railway-deploys");
   script(join(root, "bin", "railway"), `[ -f ${JSON.stringify(railwayDeploys)} ] || { echo "No linked project found" >&2; exit 1; }\ncat ${JSON.stringify(railwayDeploys)}\n`);
   script(join(root, "bin", "deploy-wait"), `printf %s "$1" >${JSON.stringify(waited)}\n`);
-  const shipEnv = (extra: Record<string, string>) => ({ PATH: `${join(root, "bin")}:${process.env.PATH}`, SHIP_GH_STATE: state, SHIP_DEPLOY_DEADLINE_SECONDS: "0", SHIP_POLL_SECONDS: "0", GITHUB_OUTPUT: join(state, "outputs"), GITHUB_RUN_ID: "", GITHUB_EVENT_NAME: "", ...extra });
+  const shipEnv = (extra: Record<string, string>) => ({ HOME: root, GH_REPO: "", CORE_APP_PRIVATE_KEY: "", PATH: `${join(root, "bin")}:${process.env.PATH}`, SHIP_GH_STATE: state, SHIP_DEPLOY_DEADLINE_SECONDS: "0", SHIP_POLL_SECONDS: "0", GITHUB_OUTPUT: join(state, "outputs"), GITHUB_RUN_ID: "", GITHUB_EVENT_NAME: "", ...extra });
   const recorded = (name: string) => (existsSync(join(state, name)) ? readFileSync(join(state, name), "utf8").trim().split("\n") : []);
   const land = (name: string, runs: ShipRun[] | null, file = name): string => {
     plant(session, file, name);
@@ -112,6 +117,11 @@ export function shipping({ releaseBranch = true } = {}) {
   return {
     live,
     land,
+    onlyTheAppMovesRelease: () =>
+      script(
+        join(remote, "hooks", "update"),
+        `[[ $1 != refs/heads/release || \${GIT_CONFIG_VALUE_1:-} == *${Buffer.from("x-access-token:minted").toString("base64")}* ]] || { echo "Cannot update this protected ref" >&2; exit 1; }\n`,
+      ),
     fullCheckWillBe: (sha: string, ...conclusions: (string | null)[]) => writeFileSync(join(state, "plans", sha), JSON.stringify(conclusions.map((conclusion) => ({ conclusion })))),
     nextFullChecksWillBe: (sha: string, ...conclusions: string[]) => writeFileSync(join(state, "in-turn", sha), JSON.stringify(conclusions.map((conclusion) => ({ conclusion })))),
     railwayDeployed: (...deploys: { status: string; commitHash: string }[]) =>

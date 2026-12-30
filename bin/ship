@@ -1,4 +1,6 @@
 #!/bin/bash
 set -uo pipefail
+key_file="$HOME/.config/claude-workflow/core-app.pem"
+[[ -z ${CORE_APP_PRIVATE_KEY:-} && -f $key_file ]] && export CORE_APP_PRIVATE_KEY="$(<"$key_file")"
 src="$(cd "$(dirname "$(readlink -f "${BASH_SOURCE[0]}")")/../src" && pwd)"
 exec node "$src/ship.ts" "$@"

@@ -70,4 +70,18 @@ jobs:
           gh api installation/repositories --paginate --jq '.repositories[].full_name' | while read -r repo; do
             gh api "repos/$repo/contents/.github/workflows/machine.yml" --silent 2>/dev/null || continue
             printf '%s\n' "$repo"
-          done | xargs -r -I {} bin/enrol {} --caller
+          done | tee "$RUNNER_TEMP/enrolled" | xargs -r -I {} bin/enrol {} --caller
+
+      - id: release-rules
+        if: ${{ !cancelled() }}
+        env:
+          GH_TOKEN: ${{ secrets.ENROL_PAT }}
+        run: xargs -r -I {} bin/enrol {} --release <"$RUNNER_TEMP/enrolled"
+
+      - id: release-rulesets
+        if: ${{ !cancelled() }}
+        env:
+          GH_TOKEN: ${{ steps.app.outputs.token }}
+        run: |
+          [ -s "$RUNNER_TEMP/enrolled" ]
+          xargs node src/rulesets.ts <"$RUNNER_TEMP/enrolled"

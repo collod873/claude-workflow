@@ -147,10 +147,11 @@ describe("a repo's tickets build through one caller file that holds only trigger
     script(join(root, "path", "gh"), ['case "$*" in', "  \"api installation/repositories\"*) printf '%s\\n' collod873/claude-workflow collod873/Lumaria collod873/PW-Onboarding ;;", "  *PW-Onboarding/contents*) exit 1 ;;", "esac", ""].join("\n"));
     script(join(root, "bin", "enrol"), `printf '%s\\n' "$*" >>"${calls}"\n`);
 
-    const ran = execute("bash", root, { PATH: `${join(root, "path")}:${process.env.PATH}`, GITHUB_REPOSITORY: "collod873/claude-workflow" }, ["-e", "-c", step?.run ?? ""]);
+    const ran = execute("bash", root, { PATH: `${join(root, "path")}:${process.env.PATH}`, GITHUB_REPOSITORY: "collod873/claude-workflow", RUNNER_TEMP: root }, ["-e", "-c", step?.run ?? ""]);
+    const ruled = execute("bash", root, { RUNNER_TEMP: root }, ["-e", "-c", workflowJobs("enrol.yml").enrol?.steps.find(({ id }) => id === "release-rules")?.run ?? ""]);
 
-    expect(ran.status).toBe(0);
-    expect(readFileSync(calls, "utf8").trim().split("\n")).toEqual(["collod873/claude-workflow --caller", "collod873/Lumaria --caller"]);
+    expect([ran.status, ruled.status]).toEqual([0, 0]);
+    expect(readFileSync(calls, "utf8").trim().split("\n")).toEqual(["collod873/claude-workflow --caller", "collod873/Lumaria --caller", "collod873/claude-workflow --release", "collod873/Lumaria --release"]);
   });
 
   it("enrols one repo on dispatch with every secret it sets, so a session enrols a repo with no step from the owner", () => {

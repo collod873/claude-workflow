@@ -5,11 +5,12 @@ import { describe, expect, it } from "vitest";
 const ENROLLED_REVIEW = "tickets / review";
 import { LABELS, MACHINE, OWNER } from "./spelled.ts";
 import { bare, checkJobRule, ci, CI_ON_EVERY_PR, DEPLOY, ENROLLED as REPO, enrolling, home, HOME } from "./enrol.part.ts";
+import { asRuled, RELEASE_RULED, releaseRefusals } from "./rulesets.ts";
 import { key, PC_RUNS_ON } from "./scenarios.ts";
 
 const CALLER = readFileSync(join(import.meta.dirname, "..", ".github", "caller.yml"), "utf8");
 const OFFER = `enrol: \`bin/runner ${REPO} pc\` moves its jobs to this PC; run one fresh full check there and watch its peak memory before leaving it on\n`;
-const ENROL_USAGE = `enrol: usage: enrol <owner/repo> [--caller]\nenrol: with no step from Collin: CORE_APP_PRIVATE_KEY comes from ${process.env.HOME ?? ""}/.config/claude-workflow/core-app.pem when unset; for CLAUDE_CODE_OAUTH_TOKEN, gh workflow run enrol.yml -R ${OWNER}/claude-workflow -f repo=<owner/repo> sets it from the secret this repo holds, then run enrol here for the rest\n`;
+const ENROL_USAGE = `enrol: usage: enrol <owner/repo> [--caller | --release]\nenrol: with no step from Collin: CORE_APP_PRIVATE_KEY comes from ${process.env.HOME ?? ""}/.config/claude-workflow/core-app.pem when unset; for CLAUDE_CODE_OAUTH_TOKEN, gh workflow run enrol.yml -R ${OWNER}/claude-workflow -f repo=<owner/repo> sets it from the secret this repo holds, then run enrol here for the rest\n`;
 
 describe("bin/enrol leaves a repo with everything Lumaria was given by hand (#1152)", () => {
   it("writes the caller file, reaches it with the App, sets every secret, label and auto-merge, and holds main for check alone, since the reviewer lands what it reviews (ADR-0012)", () => {
@@ -118,10 +119,10 @@ describe("bin/enrol leaves a repo with everything Lumaria was given by hand (#11
 
     expect(result.status).toBe(1);
     const [headline, ...shown] = result.stderr.trimEnd().split("\n");
-    expect(headline).toBe(`enrol: ${REPO} is not enrolled, 12 could not be set and 0 were:`);
+    expect(headline).toBe(`enrol: ${REPO} is not enrolled, 13 could not be set and 0 were:`);
     expect(shown).toHaveLength(5);
     for (const line of shown.slice(0, 4)) expect(line).toMatch(/^- .+: gh: Bad credentials \(HTTP 401\)$/);
-    expect(shown[4]).toBe("- and 8 more");
+    expect(shown[4]).toBe("- and 9 more");
   });
 
   it("refuses the caller file when no one workflow runs a check job on pull requests, naming them", () => {
@@ -310,6 +311,28 @@ describe("bin/enrol keeps an enrolled repo current with the owner's own login (#
     expect(run().status).toBe(0);
     const required = held().rules.filter(({ type }) => type === "required_status_checks");
     expect(required.map(({ parameters }) => (parameters as { strict_required_status_checks_policy?: boolean }).strict_required_status_checks_policy)).toEqual([false]);
+  });
+
+  it("sets only the release rules under --release, bringing one weakened by hand back, and touches an app already ruled no more (#1857)", () => {
+    const [checked] = RELEASE_RULED.map(([name, ruled]) => asRuled(name, ruled));
+    if (checked === undefined) throw new Error("no release ruleset in RULED");
+    const { run, held } = enrolling(bare({ releaseBranch: true, releaseRulesets: [{ ...checked, enforcement: "disabled" }] }));
+
+    expect(run(REPO, "--release")).toMatchObject({ status: 0, stderr: "" });
+    expect(releaseRefusals(held().releaseRulesets)).toEqual([]);
+    expect(held().releaseRulesets).toHaveLength(RELEASE_RULED.length);
+    expect(held().rules).toEqual([]);
+
+    const writes = held().writes.length;
+    expect(run(REPO, "--release").status).toBe(0);
+    expect(held().writes).toHaveLength(writes);
+  });
+
+  it("sets no release rule on a repo with no release branch (#1857)", () => {
+    const { run, held } = enrolling(bare());
+
+    expect(run(REPO, "--release").status).toBe(0);
+    expect(held().releaseRulesets).toEqual([]);
   });
 
   it("names the caller PR still waiting on check, and leaves it alone on a re-run (#1285)", () => {
