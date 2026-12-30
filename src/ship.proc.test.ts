@@ -658,3 +658,71 @@ describe("bin/ship starts the release branch at the commit production serves whe
     expect(app.waitedOn()).toBeUndefined();
   });
 });
+
+describe("bin/ship moves production onto a new design-kit kit only once design-kit's whole check has marked that commit green", () => {
+  const KIT = "1234567aaa";
+
+  it("ships a kit marked green, reading the mark as the App, which sees design-kit", async () => {
+    const { landKit, run, release, kitAsks } = await shippingApp();
+    const tip = landKit(KIT, ["success"]);
+
+    const shipped = run([], { CORE_APP_PRIVATE_KEY: key() });
+
+    expect(shipped.status, shipped.stderr).toBe(0);
+    expect(release()).toBe(tip);
+    expect(kitAsks()).toEqual([expect.stringMatching(/^1234567aaa minted-/)]);
+  });
+
+  it("waits while the whole check is still running, then ships", async () => {
+    const { landKit, runAsync, release } = await shippingApp();
+    const tip = landKit(KIT, [null, "pending", "success"]);
+
+    expect((await runAsync([], { SHIP_KIT_DEADLINE_SECONDS: "20" })).status).toBe(0);
+    expect(release()).toBe(tip);
+  });
+
+  it.each([
+    ["failure", "is red"],
+    ["error", "is red"],
+    ["pending", "was never checked whole"],
+    [null, "was never checked whole"],
+  ])("holds a kit marked %s and files a bug", async (mark, said) => {
+    const { landKit, ship, release, live, issues, dispatched } = await shippingApp();
+    landKit(KIT, [mark]);
+
+    expect((await ship("--daily")).status).toBe(1);
+    expect(release()).toBe(live);
+    expect(dispatched()).toEqual([]);
+    expect(issues().find(([command]) => command === "create")?.join(" ")).toContain(`Ship held: the kit it carries, 1234567, ${said}`);
+  });
+
+  it("moves nothing when the mark cannot be read", async () => {
+    const { landKit, ship, release, live, kitUnreadable } = await shippingApp();
+    landKit(KIT, ["success"]);
+    kitUnreadable();
+
+    expect((await ship()).status).toBe(1);
+    expect(release()).toBe(live);
+  });
+
+  it("does not ask about a kit production already runs", async () => {
+    const { landKit, land, ship, kitAsks } = await shippingApp();
+    landKit(KIT, ["success"]);
+    await ship();
+    const asked = kitAsks().length;
+    land("app-only", FULL_CHECK_PASSED);
+
+    expect((await ship()).status).toBe(0);
+    expect(kitAsks()).toHaveLength(asked);
+  });
+
+  it("lets an urgent fix out by hand with --kit-unchecked, never on the daily run", async () => {
+    const { landKit, ship, release, live } = await shippingApp();
+    const tip = landKit(KIT, ["failure"]);
+
+    expect((await ship("--daily", "--kit-unchecked")).status).toBe(1);
+    expect(release()).toBe(live);
+    expect((await ship("--kit-unchecked")).status).toBe(0);
+    expect(release()).toBe(tip);
+  });
+});

@@ -1,8 +1,8 @@
 import { spawnSync } from "node:child_process";
 import { appendFileSync } from "node:fs";
 import { dispatchedSince, onGitHubSchedule } from "./dispatched.ts";
-import { gitAsApp } from "./app-token.ts";
-import { gh, Stopped } from "./post.ts";
+import { ghTokenOfApp, gitAsApp } from "./app-token.ts";
+import { gh, ghAs, Stopped } from "./post.ts";
 import { RELEASE } from "./rulesets.ts";
 import { OWNER, TICKET } from "./spelled.ts";
 
@@ -19,6 +19,10 @@ const SHIP_WORKFLOW = "ship.yml";
 const DISPATCH_COVERS_HOURS = 20;
 const HELD_TITLE = "Ship held:";
 const SESSION_BUILD_HOURS = 3;
+const KIT_REPO = `${OWNER}/design-kit`;
+const KIT_STAMP = "kit/KIT.json";
+const KIT_MARK = "whole";
+const KIT_DEADLINE_SECONDS = Number(process.env.SHIP_KIT_DEADLINE_SECONDS ?? 1200);
 const APP_KEY = process.env.CORE_APP_PRIVATE_KEY ?? "";
 delete process.env.CORE_APP_PRIVATE_KEY;
 
@@ -32,12 +36,18 @@ SHIP_HEALTH_URL's build, else Railway's newest successful deploy of SHIP_SERVICE
                        one is open; once production serves main, ship closes every open one
   ship --to <commit>   ship that commit; one older than production is a rollback, and the migrations
                        it leaves behind stay applied, so they are named
+  ship --kit-unchecked ship though design-kit's whole check has not passed on the kit this commit carries;
+                       for an urgent fix by hand, never the daily run
   ship --daily         the scheduled run: stays put after a rollback until someone ships forward by
                        hand, then waits up to 30 minutes for production's /api/health to report the
                        release commit, even when nothing new shipped; when it never does, the ship is
                        held. A red check gets one more try: green ships, and what was red first is filed
                        as a flaky bug. ship.yml labels every bug it files or comments on, so a builder
                        fixes it and dispatches the workflow again
+
+An app that carries design-kit's kit ships a new one only once design-kit's whole check has marked that
+exact kit commit green: a land there checks only what changed. Unmarked, ship waits up to ${KIT_DEADLINE_SECONDS / 60} minutes; red
+or still unmarked, the ship is held.
 
 GitHub lets only the machine's App move release, and only to a commit that passed check, so ship pushes as
 the App: its key comes from CORE_APP_PRIVATE_KEY, else ~/.config/claude-workflow/core-app.pem.
@@ -66,7 +76,7 @@ function die(message: string): never {
   process.exit(1);
 }
 
-function parsedArgs(): { to: string | undefined; daily: boolean } {
+function parsedArgs(): { to: string | undefined; daily: boolean; kitUnchecked: boolean } {
   const args = process.argv.slice(2);
   if (args.includes("--help") || args.includes("-h")) {
     console.log(USAGE);
@@ -74,9 +84,11 @@ function parsedArgs(): { to: string | undefined; daily: boolean } {
   }
   let to: string | undefined;
   let daily = false;
+  let kitUnchecked = false;
   for (let at = 0; at < args.length; at += 1) {
     const arg = args[at];
     if (arg === "--daily") daily = true;
+    else if (arg === "--kit-unchecked") kitUnchecked = true;
     else if (arg === "--to") {
       to = args[at + 1];
       if (to === undefined || to.startsWith("-")) die("✗ --to needs a value");
@@ -86,10 +98,11 @@ function parsedArgs(): { to: string | undefined; daily: boolean } {
       process.exit(2);
     }
   }
-  return { to, daily };
+  if (daily && kitUnchecked) die("✗ --kit-unchecked is for a ship by hand, never --daily");
+  return { to, daily, kitUnchecked };
 }
 
-const { to: named, daily } = parsedArgs();
+const { to: named, daily, kitUnchecked } = parsedArgs();
 
 function run(command: string, args: string[], stdio: "pipe" | "inherit" = "pipe") {
   return spawnSync(command, args, { encoding: "utf8", stdio });
@@ -335,6 +348,52 @@ function fileFlake(sha: string, runId: number): void {
   console.log(`Red once, then green: ${fileBug({ openAs: title, title, why, doneWhen })}`);
 }
 
+function kitCarried(sha: string): string | undefined {
+  const stamp = run("git", ["show", `${sha}:${KIT_STAMP}`]);
+  if (stamp.status !== 0) return undefined;
+  const { commit } = JSON.parse(stamp.stdout) as { commit?: string };
+  return commit ?? die(`✗ ship: ${KIT_STAMP} at ${sha.slice(0, 7)} names no kit commit, so its whole check cannot be looked up.`);
+}
+
+function kitReader(kit: string): typeof gh {
+  if (APP_KEY === "") return gh;
+  try {
+    return ghAs({ ...process.env, GH_TOKEN: ghTokenOfApp(APP_KEY, gh, `so the whole check of kit ${kit.slice(0, 7)} is unread`) });
+  } catch (error) {
+    if (error instanceof Stopped) die(`✗ ship: ${error.message}.`);
+    throw error;
+  }
+}
+
+async function kitVerdict(kit: string): Promise<string> {
+  const read = kitReader(kit);
+  const deadline = Date.now() + KIT_DEADLINE_SECONDS * 1000;
+  for (;;) {
+    const listed = read(["api", `repos/${KIT_REPO}/commits/${kit}/statuses?per_page=100`]);
+    if (listed.status !== 0) die(`✗ ship: could not read ${KIT_REPO}'s whole check of kit ${kit.slice(0, 7)}, so production stays put.\n${listed.stderr.trim()}`);
+    const newest = (JSON.parse(listed.stdout) as { context: string; state: string }[]).find(({ context }) => context === KIT_MARK)?.state ?? "unmarked";
+    if ((newest !== "unmarked" && newest !== "pending") || Date.now() >= deadline) return newest;
+    await pause(POLL_SECONDS);
+  }
+}
+
+async function holdForUnprovenKit(sha: string, live: string): Promise<void> {
+  const kit = kitCarried(sha);
+  if (kit === undefined || kit === kitCarried(live) || kitUnchecked) return;
+  const verdict = await kitVerdict(kit);
+  if (verdict === "success") return;
+  const red = verdict === "failure" || verdict === "error";
+  holdShip(red ? `the kit it carries, ${kit.slice(0, 7)}, is red` : `the kit it carries, ${kit.slice(0, 7)}, was never checked whole`, [
+    red
+      ? `> design-kit's whole check is red on ${kit.slice(0, 7)}, the kit ${sha.slice(0, 7)} carries, so production stays on ${live.slice(0, 7)}.`
+      : `> design-kit's whole check left no verdict on ${kit.slice(0, 7)}, the kit ${sha.slice(0, 7)} carries, in ${KIT_DEADLINE_SECONDS / 60} minutes, so production stays on ${live.slice(0, 7)}.`,
+    red
+      ? `Nothing in this app is wrong. ${KIT_REPO}'s open bug "The whole check is red on main" says what is; once a newer kit is marked green, land it here with \`kit-land\` and ship again.`
+      : `The \`design-kit-whole\` timer on the PC writes that verdict (\`bin/whole-run\` in ${KIT_REPO}); \`systemctl status design-kit-whole\` says why it has not. Ship again once it has.`,
+    `A fix that cannot wait ships by hand with \`ship --kit-unchecked\`. Found by ${runUrl()}.`,
+  ]);
+}
+
 function namesBetween(older: string, newer: string): string {
   return git("log", "--first-parent", "--format=  %h %s", `${older}..${newer}`);
 }
@@ -436,6 +495,7 @@ async function moveRelease(): Promise<Shipped> {
   const rollback = isAncestor(target, live);
   let flakedRunId: number | undefined;
   if (!rollback) {
+    await holdForUnprovenKit(target, live);
     const fullCheck = await fullCheckOf(target, live);
     if (fullCheck.cancelled && daily) holdForUnfinishedCheck(target, live);
     if (fullCheck.cancelled) die(`✗ ship: the full check for ${target.slice(0, 7)} was cancelled before it finished (another CI run took its place), so it proved nothing. Run ship again; production stays put.`);

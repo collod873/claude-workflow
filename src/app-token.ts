@@ -65,7 +65,9 @@ export function freshAppToken(app: AppKey, gh: Gh, line: string): void {
   Object.assign(process.env, { GH_TOKEN: token, ...gitConfigured(headerFor(token)) });
 }
 
+export const ghTokenOfApp = (key: string, gh: Gh, line: string): string => mintedAppToken({ clientId: String(APP_ID), key }, gh, line);
+
 export function gitAsApp(key: string, gh: Gh, line: string): Record<string, string> {
   const overHttps = GITHUB_OVER_SSH.map((remote): [string, string] => ["url.https://github.com/.insteadOf", remote]);
-  return gitConfigured([...headerFor(mintedAppToken({ clientId: String(APP_ID), key }, gh, line)), ...overHttps]);
+  return gitConfigured([...headerFor(ghTokenOfApp(key, gh, line)), ...overHttps]);
 }
