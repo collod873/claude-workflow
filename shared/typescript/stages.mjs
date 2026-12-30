@@ -383,14 +383,14 @@ export async function eslintStage(root, files, eslint) {
 
 const OXLINT_CONFIG = join(dirname(fileURLToPath(import.meta.url)), "oxlint.json");
 
-function oxlintRun(root, typed) {
+export function oxlintRun(root, typed, flags = [], env = {}) {
   if (typed.length === 0) return true;
   return stageAsync(
     "oxlint",
     packageBin("oxlint", "bin/oxlint"),
-    ["--type-aware", "--deny-warnings", "-c", OXLINT_CONFIG, ...typed],
+    ["--type-aware", "--deny-warnings", "-c", OXLINT_CONFIG, ...flags, ...typed],
     root,
-    { OXLINT_TSGOLINT_PATH: packageBin("oxlint-tsgolint", "bin/tsgolint.js") },
+    { OXLINT_TSGOLINT_PATH: packageBin("oxlint-tsgolint", "bin/tsgolint.js"), ...env },
   );
 }
 

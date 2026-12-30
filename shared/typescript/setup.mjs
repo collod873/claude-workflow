@@ -7,10 +7,11 @@ const INSTALLERS = [
   {
     lockfile: "pnpm-lock.yaml",
     install: ["pnpm", "install", "--frozen-lockfile"],
-    codegen: ["pnpm", "codegen"],
+    codegen: ["pnpm"],
   },
-  { lockfile: "package-lock.json", install: ["npm", "ci"], codegen: ["npm", "run", "codegen"] },
+  { lockfile: "package-lock.json", install: ["npm", "ci"], codegen: ["npm", "run"] },
 ];
+const QUICK = process.argv.includes("--quick");
 const KEY = join("node_modules", ".shared-setup-key");
 const PLAYWRIGHT_PACKAGES = ["playwright", "@playwright/test", "playwright-core"];
 const PLAYWRIGHT_BROWSERS = ["chromium-headless-shell", "webkit"];
@@ -43,8 +44,10 @@ function setup(root) {
     writeFileSync(keyPath, wanted);
   }
   const parsedManifest = JSON.parse(manifest);
-  if (parsedManifest.scripts?.codegen && !ran(root, installer.codegen)) return 1;
-  return installBrowsers(root, parsedManifest) ? 0 : 1;
+  const generators = QUICK ? ["codegen:quick", "codegen"] : ["codegen"];
+  const generator = generators.find((name) => parsedManifest.scripts?.[name]);
+  if (generator && !ran(root, [...installer.codegen, generator])) return 1;
+  return QUICK || installBrowsers(root, parsedManifest) ? 0 : 1;
 }
 
 function installBrowsers(root, manifest) {
