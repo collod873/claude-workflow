@@ -1,7 +1,7 @@
 import { createHash } from "node:crypto";
 import { existsSync, lstatSync, mkdirSync, readFileSync, unlinkSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { stage } from "./stages.mjs";
+import { LOCKFILES, stage } from "./stages.mjs";
 
 const INSTALLERS = [
   {
@@ -20,6 +20,13 @@ function ran(root, [tool, ...args]) {
 }
 
 function setup(root) {
+  const lockfiles = LOCKFILES.filter((name) => existsSync(join(root, name)));
+  if (lockfiles.length > 1) {
+    console.error(
+      `setup: ${lockfiles.join(" and ")} are both here, so nothing was installed; keep the one this repo installs from and delete the rest`,
+    );
+    return 1;
+  }
   const installer = INSTALLERS.find(({ lockfile }) => existsSync(join(root, lockfile)));
   if (!installer) return 0;
   const manifest = readFileSync(join(root, "package.json"), "utf8");

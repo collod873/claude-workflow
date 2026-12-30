@@ -64,7 +64,7 @@ function eslintRun(root, files, cacheLocation) {
   );
 }
 
-const LOCKFILES = ["package-lock.json", "pnpm-lock.yaml", "yarn.lock", "bun.lock"];
+export const LOCKFILES = ["package-lock.json", "pnpm-lock.yaml", "yarn.lock", "bun.lock"];
 const TSCONFIG = /(?:^|\/)[jt]sconfig[^/]*\.json$/;
 const ESLINT_CONFIG = /^eslint\.config\.[cm]?[jt]s$/;
 
