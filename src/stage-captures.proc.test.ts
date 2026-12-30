@@ -5,7 +5,8 @@ import { describe, expect, it } from "vitest";
 import { parse } from "yaml";
 import { script, scratch } from "./scenarios.ts";
 
-const ACTION = join(import.meta.dirname, "..", ".github", "actions", "stage", "action.yml");
+const REPO = join(import.meta.dirname, "..");
+const ACTION = join(REPO, ".github", "actions", "stage", "action.yml");
 
 interface Step {
   id?: string;
@@ -33,7 +34,7 @@ function fetching(git: string): { status: number | null; handed: string; held: s
 
   const { status } = spawnSync("bash", ["-e", "-c", capturesFetch().run ?? ""], {
     cwd: root,
-    env: { ...process.env, PATH: `${join(root, "bin")}:${process.env.PATH}`, CAPTURES_TOKEN: "captures-token", HOME: root, RUNNER_TEMP: runnerTemp, GITHUB_ENV: githubEnv },
+    env: { ...process.env, PATH: `${join(root, "bin")}:${process.env.PATH}`, APP_TOKEN: "captures-token", GITHUB_WORKSPACE: REPO, HOME: root, RUNNER_TEMP: runnerTemp, GITHUB_ENV: githubEnv },
     encoding: "utf8",
   });
   const handed = /^SESSION_CAPTURES=(.*)$/m.exec(readFileSync(githubEnv, "utf8"))?.[1] ?? "";
@@ -95,22 +96,21 @@ function cloningDesignKit(failures: number): { status: number | null; calls: str
   );
   const { status } = spawnSync("bash", ["-e", "-c", designKitFetch().run ?? ""], {
     cwd: root,
-    env: { ...process.env, PATH: `${join(root, "bin")}:${process.env.PATH}`, DESIGN_KIT_TOKEN: "kit-token", HOME: root, GITHUB_REPOSITORY_OWNER: "collod873" },
+    env: { ...process.env, PATH: `${join(root, "bin")}:${process.env.PATH}`, APP_TOKEN: "kit-token", GITHUB_WORKSPACE: REPO, HOME: root, GITHUB_REPOSITORY_OWNER: "collod873" },
     encoding: "utf8",
   });
   return { status, calls: existsSync(calls) ? readFileSync(calls, "utf8").trim().split("\n") : [], kit: join(root, "Claude Projects", "design-kit") };
 }
 
 describe("a ticket builder gets design-kit cloned in full where the kit-land launcher looks, pushing with its own App token (#1754)", () => {
-  it("clones design-kit with the design-kit token and no --depth into $HOME/Claude Projects/design-kit, keeps .git, and leaves its origin without a credential", () => {
+  it("clones design-kit with the design-kit token and no --depth into $HOME/Claude Projects/design-kit, keeps .git, and gives its origin no credential", () => {
     const cloned = cloningDesignKit(2);
     const clones = cloned.calls.filter((call) => call.startsWith("clone "));
 
     expect(cloned.status).toBe(0);
     expect(clones).toHaveLength(3);
-    expect(clones[2]).toBe(`clone --quiet https://x-access-token:kit-token@github.com/collod873/design-kit ${cloned.kit}`);
+    expect(clones[2]).toBe(`clone --quiet https://github.com/collod873/design-kit ${cloned.kit}`);
     expect(existsSync(join(cloned.kit, ".git"))).toBe(true);
-    expect(cloned.calls.at(-1)).toBe(`-C ${cloned.kit} remote set-url origin https://github.com/collod873/design-kit`);
   });
 
   it("ends the step red once a third clone fails", () => {

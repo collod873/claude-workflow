@@ -1,5 +1,5 @@
 import { execFile, spawnSync } from "node:child_process";
-import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readdirSync, readFileSync, symlinkSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import { parse } from "yaml";
@@ -207,8 +207,8 @@ describe("tickets.yml builds a ticket the moment ticket is added, so filing with
 
     it("pushes an unlanded branch with the fresh token's header alone, never the one the checkout stored", () => {
       const { job } = workflow();
-      const push = job.steps.find((step) => /git push\b/.test(step.run ?? ""));
-      afterFix(job, push, push?.env?.TOKEN);
+      const push = job.steps.find((step) => /\bapp-git" push\b/.test(step.run ?? ""));
+      afterFix(job, push, push?.env?.APP_TOKEN);
 
       const root = scratch("pushed-");
       const seen = join(root, "headers");
@@ -217,7 +217,7 @@ describe("tickets.yml builds a ticket the moment ticket is added, so filing with
       git(tree, "config", "http.https://github.com/.extraheader", "AUTHORIZATION: basic job-start");
       const real = spawnSync("bash", ["-c", "command -v git"], { encoding: "utf8" }).stdout.trim();
       script(join(root, "stub", "git"), `[[ $1 == push ]] && "${real}" config --get-all http.https://github.com/.extraheader >"${seen}"\nexec "${real}" "$@"\n`);
-      const ran = ranStep(push ?? {}, tree, { PATH: `${join(root, "stub")}:${process.env.PATH}`, BRANCH: "ticket/9", TOKEN: "after-fix" });
+      const ran = ranStep(push ?? {}, tree, { PATH: `${join(root, "stub")}:${process.env.PATH}`, BRANCH: "ticket/9", APP_TOKEN: "after-fix", GITHUB_WORKSPACE: REPO });
 
       expect(ran.status, ran.stderr).toBe(0);
       expect(git(remote, "rev-parse", "ticket/9")).toBe(git(tree, "rev-parse", "HEAD"));
@@ -313,6 +313,7 @@ describe("every job that spends a model is watched as it goes, read after it end
     const runnerTemp = scratch("runner-temp-");
     const ownTemp = scratch("own-temp-");
     const workspace = scratch("workspace-");
+    symlinkSync(join(REPO, "bin"), join(workspace, "bin"));
     const bin = join(runnerTemp, "bin");
     mkdirSync(bin);
     mkdirSync(join(runnerTemp, "agent-hooks"));
@@ -323,7 +324,7 @@ describe("every job that spends a model is watched as it goes, read after it end
       { mode: 0o755 },
     );
 
-    const fetched = ranStep(fetching ?? {}, runnerTemp, { PATH: `${bin}:${process.env.PATH}`, RUNNER_TEMP: runnerTemp, TMPDIR: ownTemp, GITHUB_WORKSPACE: workspace, HOME: join(runnerTemp, "home"), GITHUB_ENV: join(runnerTemp, "github-env") });
+    const fetched = ranStep(fetching ?? {}, runnerTemp, { PATH: `${bin}:${process.env.PATH}`, RUNNER_TEMP: runnerTemp, TMPDIR: ownTemp, APP_TOKEN: "config-token", GITHUB_WORKSPACE: workspace, HOME: join(runnerTemp, "home"), GITHUB_ENV: join(runnerTemp, "github-env") });
 
     expect(fetched.status, fetched.stderr).toBe(0);
     const { env, hooks } = JSON.parse(readFileSync(join(runnerTemp, "claude-config", "settings.json"), "utf8")) as { env: Record<string, string>; hooks: unknown };
@@ -619,7 +620,7 @@ describe("the PR check judges only through agent-hooks' main check, which runs t
   it("fetches the owner's hooks before the full check, and runs no rule of its own beside it", () => {
     const { check } = (parse(readFileSync(join(WORKFLOWS, "check.yml"), "utf8")) as Workflow).jobs;
     const steps = expanded(check?.steps ?? []);
-    const fetched = steps.findIndex((step) => /git clone [^\n]*--branch main /.test(step.run ?? ""));
+    const fetched = steps.findIndex((step) => /\bapp-git" clone [^\n]*--branch main /.test(step.run ?? ""));
     const checked = steps.findIndex((step) => /\bcheck --full\b/.test(step.run ?? ""));
 
     expect(fetched).toBeGreaterThanOrEqual(0);

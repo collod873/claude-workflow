@@ -51,11 +51,11 @@ runs:
 
     - shell: bash
       env:
-        SKILLS_TOKEN: ${{ steps.skills-app.outputs.token }}
+        APP_TOKEN: ${{ steps.skills-app.outputs.token }}
       run: |
         skills="$RUNNER_TEMP/agent-skills"
         attempt=1
-        until git clone --quiet --depth 1 "https://x-access-token:$SKILLS_TOKEN@github.com/$GITHUB_REPOSITORY_OWNER/agent-skills" "$skills"; do
+        until "$GITHUB_WORKSPACE/bin/app-git" clone --quiet --depth 1 "https://github.com/$GITHUB_REPOSITORY_OWNER/agent-skills" "$skills"; do
           rm -rf "$skills"
           if [ "$attempt" -ge 3 ]; then
             printf '%s\n' "A job cannot fetch the owner's skills after 3 tries, and a stage without his skills and bin tools hands the owner what it could not try" >&2
@@ -81,11 +81,11 @@ runs:
       if: inputs.design-kit == 'true' && github.event.repository.name != 'design-kit'
       shell: bash
       env:
-        DESIGN_KIT_TOKEN: ${{ steps.design-kit-app.outputs.token }}
+        APP_TOKEN: ${{ steps.design-kit-app.outputs.token }}
       run: |
         kit="$HOME/Claude Projects/design-kit"
         attempt=1
-        until git clone --quiet "https://x-access-token:$DESIGN_KIT_TOKEN@github.com/$GITHUB_REPOSITORY_OWNER/design-kit" "$kit"; do
+        until "$GITHUB_WORKSPACE/bin/app-git" clone --quiet "https://github.com/$GITHUB_REPOSITORY_OWNER/design-kit" "$kit"; do
           rm -rf "$kit"
           if [ "$attempt" -ge 3 ]; then
             printf '%s\n' "A ticket builder cannot clone design-kit after 3 tries, and without it kit-land cannot land a kit edit" >&2
@@ -94,7 +94,6 @@ runs:
           sleep $((attempt * 5))
           attempt=$((attempt + 1))
         done
-        git -C "$kit" remote set-url origin "https://github.com/$GITHUB_REPOSITORY_OWNER/design-kit"
 
     - id: config-app
       uses: actions/create-github-app-token@v3
@@ -108,11 +107,11 @@ runs:
     - id: config-fetch
       shell: bash
       env:
-        CONFIG_TOKEN: ${{ steps.config-app.outputs.token }}
+        APP_TOKEN: ${{ steps.config-app.outputs.token }}
       run: |
         config="$RUNNER_TEMP/claude-config"
         attempt=1
-        until git clone --quiet --depth 1 "https://x-access-token:$CONFIG_TOKEN@github.com/$GITHUB_REPOSITORY_OWNER/claude-config" "$config"; do
+        until "$GITHUB_WORKSPACE/bin/app-git" clone --quiet --depth 1 "https://github.com/$GITHUB_REPOSITORY_OWNER/claude-config" "$config"; do
           rm -rf "$config"
           if [ "$attempt" -ge 3 ]; then
             printf '%s\n' "A job cannot fetch the owner's claude-config after 3 tries" >&2
@@ -145,14 +144,14 @@ runs:
       shell: bash
       continue-on-error: true
       env:
-        CAPTURES_TOKEN: ${{ steps.captures-app.outputs.token }}
+        APP_TOKEN: ${{ steps.captures-app.outputs.token }}
       run: |
         transcripts="$RUNNER_TEMP/transcripts"
         captures="$RUNNER_TEMP/session-captures"
         mkdir -p "$captures" "$HOME/Claude Projects/transcripts"
         printf 'SESSION_CAPTURES=%s\n' "$captures" >>"$GITHUB_ENV"
-        git clone --quiet --depth 1 --filter=blob:none --sparse "https://x-access-token:$CAPTURES_TOKEN@github.com/$GITHUB_REPOSITORY_OWNER/transcripts" "$transcripts"
-        git -C "$transcripts" sparse-checkout set --no-cone '/*/*/session.md'
+        "$GITHUB_WORKSPACE/bin/app-git" clone --quiet --depth 1 --filter=blob:none --sparse "https://github.com/$GITHUB_REPOSITORY_OWNER/transcripts" "$transcripts"
+        "$GITHUB_WORKSPACE/bin/app-git" -C "$transcripts" sparse-checkout set --no-cone '/*/*/session.md'
         grep -lE '^project: .*(Workflow|claude-workflow|\.agents)' "$transcripts"/*/*/session.md | while read -r page; do
           cp "$page" "$captures/$(basename "$(dirname "$page")").md"
         done
