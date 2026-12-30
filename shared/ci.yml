@@ -61,8 +61,11 @@ jobs:
         run: |
           hooks="$RUNNER_TEMP/agent-hooks"
           key="$RUNNER_TEMP/agent-hooks-deploy-key"
+          login=()
           if [ -n "$HOOKS_TOKEN" ]; then
-            remote="https://x-access-token:$HOOKS_TOKEN@github.com/$GITHUB_REPOSITORY_OWNER/agent-hooks"
+            token_from_env='!f() { printf "username=x-access-token\npassword=%s\n" "$HOOKS_TOKEN"; }; f'
+            login=(-c credential.helper= -c "credential.helper=$token_from_env")
+            remote="https://github.com/$GITHUB_REPOSITORY_OWNER/agent-hooks"
           elif [ -n "$HOOKS_DEPLOY_KEY" ]; then
             ( umask 077 && printf '%s\n' "$HOOKS_DEPLOY_KEY" >"$key" )
             export GIT_SSH_COMMAND="ssh -i $key -o IdentitiesOnly=yes -o StrictHostKeyChecking=accept-new"
@@ -72,7 +75,7 @@ jobs:
             exit 1
           fi
           attempt=1
-          until git clone --quiet --depth 1 --branch main "$remote" "$hooks" 2>"$RUNNER_TEMP/agent-hooks-clone.log"; do
+          until git "${login[@]}" clone --quiet --depth 1 --branch main "$remote" "$hooks" 2>"$RUNNER_TEMP/agent-hooks-clone.log"; do
             rm -rf "$hooks"
             if [ "$attempt" -ge 3 ]; then
               rm -f "$key"
@@ -156,16 +159,18 @@ jobs:
         run: ~/bin/check --full --publish $([ "$FRESH" = true ] && echo --fresh)
 
       - name: Keep this run's probe and check rows for the transcripts (agent-hooks#258, #554)
-        if: always()
+        if: always() && steps.probe.outcome != 'skipped'
         env:
           HEAD: ${{ github.event.pull_request.head.sha || github.sha }}
         run: |
-          python3 - "${HOOK_LOG_DIR:-$HOME/.claude/logs}" "$RUNNER_TEMP/check-logs" "${HEAD:0:12}" <<'PY'
+          python3 - "$RUNNER_TEMP/agent-hooks" "$RUNNER_TEMP/check-logs" "${HEAD:0:12}" <<'PY'
           import json, sys
           from pathlib import Path
-          logs, kept, head = Path(sys.argv[1]), Path(sys.argv[2]), sys.argv[3]
+          sys.path.insert(0, sys.argv[1])
+          from hookkit import LOG_DIR
+          kept, head = Path(sys.argv[2]), sys.argv[3]
           kept.mkdir(parents=True, exist_ok=True)
-          for ledger in logs.glob("check-*.jsonl"):
+          for ledger in LOG_DIR.glob("check-*.jsonl"):
               rows = [line for line in ledger.read_text(errors="replace").splitlines()
                       if (row := json.loads(line)).get("mode") in ("covered", "full") and row.get("head") == head]
               if rows:
