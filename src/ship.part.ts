@@ -60,6 +60,14 @@ if (command === "run" && subcommand === "view") {
   process.stdout.write(readFileSync(state + "/failed-log", "utf8"));
   process.exit(0);
 }
+if (process.argv.some((arg) => arg.endsWith("/installation"))) {
+  console.log("77");
+  process.exit(0);
+}
+if (process.argv.some((arg) => arg.endsWith("/access_tokens"))) {
+  console.log("app-token");
+  process.exit(0);
+}
 const sha = process.argv.join(" ").match(/head_sha=([0-9a-f]+)/)[1];
 const runs = read(state + "/runs/" + sha, []);
 const event = process.argv.join(" ").match(/[?&]event=([a-z_]+)/)?.[1];
@@ -96,7 +104,7 @@ export function shipping({ releaseBranch = true } = {}) {
   const railwayDeploys = join(state, "railway-deploys");
   script(join(root, "bin", "railway"), `[ -f ${JSON.stringify(railwayDeploys)} ] || { echo "No linked project found" >&2; exit 1; }\ncat ${JSON.stringify(railwayDeploys)}\n`);
   script(join(root, "bin", "deploy-wait"), `printf %s "$1" >${JSON.stringify(waited)}\n`);
-  const shipEnv = (extra: Record<string, string>) => ({ PATH: `${join(root, "bin")}:${process.env.PATH}`, SHIP_GH_STATE: state, SHIP_DEPLOY_DEADLINE_SECONDS: "0", SHIP_POLL_SECONDS: "0", GITHUB_OUTPUT: join(state, "outputs"), GITHUB_RUN_ID: "", GITHUB_EVENT_NAME: "", ...extra });
+  const shipEnv = (extra: Record<string, string>) => ({ HOME: root, CORE_APP_PRIVATE_KEY: "", PATH: `${join(root, "bin")}:${process.env.PATH}`, SHIP_GH_STATE: state, SHIP_DEPLOY_DEADLINE_SECONDS: "0", SHIP_POLL_SECONDS: "0", GITHUB_OUTPUT: join(state, "outputs"), GITHUB_RUN_ID: "", GITHUB_EVENT_NAME: "", ...extra });
   const recorded = (name: string) => (existsSync(join(state, name)) ? readFileSync(join(state, name), "utf8").trim().split("\n") : []);
   const land = (name: string, runs: ShipRun[] | null, file = name): string => {
     plant(session, file, name);
@@ -112,6 +120,11 @@ export function shipping({ releaseBranch = true } = {}) {
   return {
     live,
     land,
+    onlyTheAppMovesRelease: () =>
+      script(
+        join(remote, "hooks", "update"),
+        `[[ $1 != refs/heads/release || \${GIT_CONFIG_VALUE_1:-} == *${Buffer.from("x-access-token:app-token").toString("base64")} ]] || { echo "Cannot update this protected ref" >&2; exit 1; }\n`,
+      ),
     fullCheckWillBe: (sha: string, ...conclusions: (string | null)[]) => writeFileSync(join(state, "plans", sha), JSON.stringify(conclusions.map((conclusion) => ({ conclusion })))),
     nextFullChecksWillBe: (sha: string, ...conclusions: string[]) => writeFileSync(join(state, "in-turn", sha), JSON.stringify(conclusions.map((conclusion) => ({ conclusion })))),
     railwayDeployed: (...deploys: { status: string; commitHash: string }[]) =>

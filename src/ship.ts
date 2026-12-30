@@ -1,7 +1,9 @@
 import { spawnSync } from "node:child_process";
 import { appendFileSync } from "node:fs";
 import { dispatchedSince, onGitHubSchedule } from "./dispatched.ts";
-import { gh } from "./post.ts";
+import { gitAsApp } from "./app-token.ts";
+import { gh, Stopped } from "./post.ts";
+import { RELEASE } from "./rulesets.ts";
 import { OWNER, TICKET } from "./spelled.ts";
 
 const MIGRATIONS = "src/server/db/migrations/*.sql";
@@ -17,6 +19,8 @@ const SHIP_WORKFLOW = "ship.yml";
 const DISPATCH_COVERS_HOURS = 20;
 const HELD_TITLE = "Ship held:";
 const SESSION_BUILD_HOURS = 3;
+const APP_KEY = process.env.CORE_APP_PRIVATE_KEY ?? "";
+delete process.env.CORE_APP_PRIVATE_KEY;
 
 const USAGE = `ship: put main's newest green commit on production by moving the release branch Railway deploys.
 When origin has no release branch yet, ship starts it at the commit production serves (from
@@ -34,6 +38,9 @@ SHIP_HEALTH_URL's build, else Railway's newest successful deploy of SHIP_SERVICE
                        held. A red check gets one more try: green ships, and what was red first is filed
                        as a flaky bug. ship.yml labels every bug it files or comments on, so a builder
                        fixes it and dispatches the workflow again
+
+GitHub lets only the machine's App move release, and only to a commit that passed check, so ship pushes as
+the App: its key comes from CORE_APP_PRIVATE_KEY, else ~/.config/claude-workflow/core-app.pem.
 
 Merging to main deploys nothing. Production moves only here, and once a day from the app's
 .github/workflows/ship.yml, which passes SHIP_HEALTH_URL. The PC's ship-clock dispatches that
@@ -88,10 +95,26 @@ function run(command: string, args: string[], stdio: "pipe" | "inherit" = "pipe"
   return spawnSync(command, args, { encoding: "utf8", stdio });
 }
 
-function git(...args: string[]): string {
-  const done = run("git", args);
+function gitIn(env: NodeJS.ProcessEnv, args: string[]): string {
+  const done = spawnSync("git", args, { encoding: "utf8", env });
   if (done.status !== 0) die(`✗ ship: git ${args.join(" ")} failed.\n${done.stderr.trim()}`);
   return done.stdout.trim();
+}
+
+const git = (...args: string[]): string => gitIn(process.env, args);
+
+function asTheApp(sha: string): Record<string, string> {
+  if (APP_KEY === "") return {};
+  try {
+    return gitAsApp(APP_KEY, gh, `so release does not move to ${sha.slice(0, 7)}`);
+  } catch (error) {
+    if (error instanceof Stopped) die(`✗ ship: ${error.message}.`);
+    throw error;
+  }
+}
+
+function pushRelease(sha: string, ...options: string[]): void {
+  gitIn({ ...process.env, ...asTheApp(sha) }, ["push", "--quiet", ...options, "origin", `${sha}:refs/heads/${RELEASE}`]);
 }
 
 function isAncestor(older: string, newer: string): boolean {
@@ -385,7 +408,7 @@ async function startRelease(): Promise<string> {
     );
   }
   console.log(`Starting the release branch at ${serving.slice(0, 7)}, the commit production serves.`);
-  git("push", "--quiet", "origin", `${serving}:refs/heads/release`);
+  pushRelease(serving);
   return serving;
 }
 
@@ -424,13 +447,13 @@ async function moveRelease(): Promise<Shipped> {
     const stranded = migrationsBetween(target, live);
     console.log(`Rolling production back to ${target.slice(0, 7)}, leaving:\n${namesBetween(target, live)}`);
     if (stranded) console.log(`These migrations stay applied, so the old code runs against them:\n${stranded}`);
-    git("push", "--quiet", `--force-with-lease=release:${live}`, "origin", `${target}:refs/heads/release`);
+    pushRelease(target, `--force-with-lease=${RELEASE}:${live}`);
     git("push", "--quiet", "--force", "origin", `${live}:${HOLD}`);
   } else {
     const applying = migrationsBetween(live, target);
     console.log(`Shipping ${target.slice(0, 7)}:\n${namesBetween(live, target)}`);
     if (applying) console.log(`Migrations that run on this deploy:\n${applying}`);
-    git("push", "--quiet", "origin", `${target}:refs/heads/release`);
+    pushRelease(target);
     if (held) git("push", "--quiet", "origin", `:${HOLD}`);
   }
   return { release: target, moved: true, flakedRunId };
