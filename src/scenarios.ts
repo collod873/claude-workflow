@@ -101,11 +101,11 @@ export const payloadOf = ({ labels, action = "opened", label = "", sender = OWNE
   ...(labels === undefined ? {} : { issue: { labels: labels.map((name) => ({ name })), ...(state === undefined ? {} : { state }) } }),
 });
 
-export const wakeOutputs = (event: IssueEvent): Record<string, string> => Object.fromEntries(Object.entries(woken(payloadOf(event))).map(([stage, starting]) => [stage, String(starting)]));
+export const wakeOutputs = (event: IssueEvent, sessionBuilds = false): Record<string, string> => Object.fromEntries(Object.entries(woken(payloadOf(event), sessionBuilds)).map(([stage, starting]) => [stage, String(starting)]));
 
 export const skippedAll = (steps: WorkflowStep[]): Record<string, StepOutcome> => Object.fromEntries(steps.flatMap(({ id }) => (id === undefined ? [] : [[id, { outcome: "skipped", conclusion: "skipped", outputs: {} }]])));
 
-export function starts(file: string, gated: string, event: IssueEvent): boolean {
+export function starts(file: string, gated: string, event: IssueEvent, sessionBuilds = false): boolean {
   const jobs = workflowJobs(file);
   const job = jobs[gated];
   if (job === undefined) throw new Error(`no ${gated} job in ${file}`);
@@ -113,7 +113,7 @@ export function starts(file: string, gated: string, event: IssueEvent): boolean 
   if (gate === gated) throw new Error(`the ${gated} job of ${file} wakes itself, so no job it needs answers whether it starts`);
   const { labels, ...rest } = event;
   if (!holds(jobs[gate]?.if ?? "true", rest)) return false;
-  return holds(job.if ?? "success()", { ...rest, labels, needs: { [gate]: { result: "success", outputs: wakeOutputs(event) } } });
+  return holds(job.if ?? "success()", { ...rest, labels, needs: { [gate]: { result: "success", outputs: wakeOutputs(event, sessionBuilds) } } });
 }
 
 export type Said = string | { author: string; type: string; body: string };

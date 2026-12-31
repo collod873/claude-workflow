@@ -18,8 +18,10 @@ issue=$1
 url="https://github.com/$GH_REPO/issues/$issue"
 unset GH_TOKEN
 
-if [[ $(gh issue view "$issue" --json state --jq .state) == CLOSED ]]; then
-  printf 'session-build: %s#%s is closed, so no session starts\n' "$GH_REPO" "$issue"
+src="$(cd "$(dirname "$(readlink -f "${BASH_SOURCE[0]}")")/../src" && pwd)"
+stood_down=$(node "$src/session-build.ts" "$issue") || exit 1
+if [[ -n $stood_down ]]; then
+  printf 'session-build: %s#%s %s, so no session starts\n' "$GH_REPO" "$issue" "$stood_down"
   exit 0
 fi
 

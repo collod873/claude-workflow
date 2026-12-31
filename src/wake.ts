@@ -37,6 +37,11 @@ function starts({ startedBy, is, standsDown, freedBy }: Kind, { action, label, s
   return false;
 }
 
+export function sessionStoodDown(standing: Standing): string | undefined {
+  const builds = [KINDS.build, KINDS.spec].some(({ is }) => is(standing.labels));
+  return stoodDownOrWaiting(standing) ?? (builds ? undefined : "is no longer labelled as a ticket or spec to build");
+}
+
 export function woken(event: IssuePayload, sessionBuilds = false): Record<Stage | "session", boolean> {
   const build = starts(KINDS.build, event);
   const spec = starts(KINDS.spec, event);
