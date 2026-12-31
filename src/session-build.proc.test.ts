@@ -1,5 +1,7 @@
 import { describe, expect, it } from "vitest";
+import { starts } from "./scenarios.ts";
 import { EARLIER_ID, SESSION_ID, sessionBuilding } from "./session-build.part.ts";
+import { HELD, NOTE, SPEC, TICKET, WAITING } from "./spelled.ts";
 
 describe("bin/session-build builds an issue in a background Claude session in the owner's own checkout, the way he would in a terminal", () => {
   it("starts /tdd as a background session in a worktree of the checkout whose origin is the repo, with his own login and none of the job's environment", () => {
@@ -130,6 +132,43 @@ describe("bin/session-build builds an issue in a background Claude session in th
     const building = sessionBuilding({ stateBefore: "CLOSED" });
 
     expect(building.run().status).toBe(0);
+    expect(building.claudeRan()).toBe(false);
+  });
+
+  it.each([TICKET, SPEC].flatMap((kind) => [WAITING, ...HELD].map((hold) => [kind, hold])))("stands down green on a %s marked %s while it queued, naming the label, and taking it off starts the build again", (kind, hold) => {
+    const building = sessionBuilding({ labels: [kind, hold] });
+    const built = building.run();
+
+    expect(built.status).toBe(0);
+    expect(built.stdout).toContain(`collod873/Mezzanine#902 is marked ${hold}, so no session starts`);
+    expect(building.claudeRan()).toBe(false);
+    expect(building.worktreeFrom()).toEqual([]);
+    expect(starts("tickets.yml", "session", { action: "unlabeled", label: hold, labels: [kind] }, true)).toBe(true);
+  });
+
+  it.each([[[]], [["bug"]], [[TICKET, NOTE]]])("stands down green on an issue left with labels %j, which wake would not build, and adding ticket back starts it", (labels) => {
+    const building = sessionBuilding({ labels });
+    const built = building.run();
+
+    expect(built.status).toBe(0);
+    expect(built.stdout).toContain("collod873/Mezzanine#902 is no longer labelled as a ticket or spec to build, so no session starts");
+    expect(building.claudeRan()).toBe(false);
+    expect(starts("tickets.yml", "session", { action: "labeled", label: TICKET, labels: [TICKET] }, true)).toBe(true);
+  });
+
+  it("builds a spec that nothing holds", () => {
+    const building = sessionBuilding({ labels: [SPEC] });
+
+    expect(building.run().status).toBe(0);
+    expect(building.claudeRan()).toBe(true);
+  });
+
+  it("ends red starting no session when the labels cannot be read, so a hold is never built past", () => {
+    const building = sessionBuilding({ labelsRead: false });
+    const built = building.run();
+
+    expect(built.status).toBe(1);
+    expect(built.stderr).toContain("the labels of #902 could not be read");
     expect(building.claudeRan()).toBe(false);
   });
 });

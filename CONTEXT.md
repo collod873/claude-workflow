@@ -224,9 +224,9 @@ The unit the machine builds: an issue labelled `ticket` carrying `## Why` in the
 `## Done when`, what done looks like in its own repo, each line one the machine runs alone, and
 any `## Follow-ups`, one line per other repo, filed there as a build by whoever lands it. Adding `ticket` to an open issue builds,
 reviews and lands it in one run (ADR-0012), as `spec` slices and `research` answers; opening starts
-nothing, and taking `ticket` off and adding it back builds it again.
-A build reads its ticket's labels again at admit, so one queued behind the build before it stands
-down once that build marked it `waiting`, `paused` or `stuck`, or closed it.
+nothing; taking `ticket` off and back on builds it again.
+A queued build rereads its labels at admit, a session build before its session, and stands down if
+`waiting`, `paused`, `stuck` or closed; a session build also if not `ticket` or `spec`.
 _Avoid_: issue, sub-issue, card, item
 
 **Reconcile**:

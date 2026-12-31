@@ -2,11 +2,12 @@ import { existsSync, mkdirSync } from "node:fs";
 import { join } from "node:path";
 import { BIN, execute, git, linesIn, plant, scratch, script } from "./scenarios.ts";
 import { declarePart } from "./part-files.ts";
+import { PAUSED, TICKET } from "./spelled.ts";
 
 export const SESSION_ID = "ab12cd34";
 export const EARLIER_ID = "ee11ee11";
 
-export function sessionBuilding({ stateBefore = "OPEN", stateAfter = "CLOSED", answers = ["working", "done"], checkedOut = true, under = "Claude Projects", earlier = false, deadline, closedAtPoll = answers.length, closedBy = "User", idle, pause }: { stateBefore?: string; stateAfter?: string; answers?: string[]; checkedOut?: boolean; under?: "Claude Projects" | ".agents"; earlier?: boolean; deadline?: number; closedAtPoll?: number; closedBy?: "User" | "Bot" | "unread"; idle?: number; pause?: number } = {}) {
+export function sessionBuilding({ stateBefore = "OPEN", labels = [TICKET], labelsRead = true, stateAfter = "CLOSED", answers = ["working", "done"], checkedOut = true, under = "Claude Projects", earlier = false, deadline, closedAtPoll = answers.length, closedBy = "User", idle, pause }: { stateBefore?: string; labels?: string[]; labelsRead?: boolean; stateAfter?: string; answers?: string[]; checkedOut?: boolean; under?: "Claude Projects" | ".agents"; earlier?: boolean; deadline?: number; closedAtPoll?: number; closedBy?: "User" | "Bot" | "unread"; idle?: number; pause?: number } = {}) {
   const root = scratch("session-build-");
   const home = join(root, "home");
   const checkout = join(home, under, "mezz-checkout");
@@ -19,7 +20,7 @@ export function sessionBuilding({ stateBefore = "OPEN", stateAfter = "CLOSED", a
     git(dir, "init", "--quiet");
     git(dir, "remote", "add", "origin", origin);
   }
-  script(join(root, "bin", "gh"), `if [[ $1 == issue && $2 == view ]]; then cat "${state}"; exit 0; fi\nif [[ $1 == api ]]; then ${closedBy === "unread" ? "exit 1" : `echo ${closedBy}; exit 0`}; fi\nif [[ $1 == issue && $2 == comment ]]; then printf '%s\\n' "$@" >>"${join(root, "comments")}"; exit 0; fi\nexit 1\n`);
+  script(join(root, "bin", "gh"), `if [[ $1 == issue && $2 == view && $* == *labels* ]]; then ${labelsRead ? `printf '{"labels":%s,"state":"%s"}\\n' '${JSON.stringify(labels.map((name) => ({ name })))}' "$(cat "${state}")"; exit 0` : "exit 1"}; fi\nif [[ $1 == issue && $2 == view ]]; then cat "${state}"; exit 0; fi\nif [[ $1 == api ]]; then ${closedBy === "unread" ? "exit 1" : `echo ${closedBy}; exit 0`}; fi\nif [[ $1 == issue && $2 == comment ]]; then printf '%s\\n' "$@" >>"${join(root, "comments")}"; exit 0; fi\nexit 1\n`);
   script(join(root, "bin", "claude-session"), `[[ $1 == new ]] || exit 1\nprintf '%s\\n' "$PWD" >"${join(root, "worktree-from")}"\nmkdir -p "$PWD/.claude/worktrees/$2"\nprintf '%s\\n' "$PWD/.claude/worktrees/$2"\n`);
   script(
     join(root, "bin", "claude"),
@@ -53,6 +54,7 @@ declarePart({
   part: { name: "bin/session-build", file: "bin/session-build", stops: "https://github.com/collod873/Mezzanine/issues/2980" },
   scenarios: [
     { label: "building an issue that closes", run: () => sessionBuilding().run() },
+    { label: "with its issue paused while it queued", run: () => sessionBuilding({ labels: [TICKET, PAUSED] }).run() },
     { label: "with the issue still open after", run: () => sessionBuilding({ stateAfter: "OPEN" }).run() },
     { label: "with the session blocked on a question", run: () => sessionBuilding({ stateAfter: "OPEN", answers: ["working", "blocked"], pause: 0 }).run() },
     { label: "with its only checkout under ~/.agents", run: () => sessionBuilding({ under: ".agents" }).run() },
