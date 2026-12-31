@@ -239,6 +239,12 @@ export function enrolling(held: Held, env: Record<string, string> = { CORE_APP_P
   };
 }
 
+export const ENROLLED_REVIEW = "tickets / review";
+export const caller = () => readFileSync(join(import.meta.dirname, "..", ".github", "caller.yml"), "utf8");
+export const OFFER = `enrol: \`bin/runner ${ENROLLED} pc\` moves its jobs to this PC; run one fresh full check there and watch its peak memory before leaving it on\n`;
+export const stale = () => caller().replace("labeled, unlabeled, closed]", "labeled, unlabeled]");
+export const HELD_FOR_CHECK = [{ type: "pull_request" }, { type: "required_status_checks", parameters: { required_status_checks: [{ context: "check" }] } }];
+
 declarePart({
   part: {
     name: "bin/enrol",
