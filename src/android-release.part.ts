@@ -1,7 +1,7 @@
 import { createHash } from "node:crypto";
 import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { BIN, execute, key, plant, scratch, type Run } from "./scenarios.ts";
+import { BIN, execute, key, plant, scratch, script, type Run } from "./scenarios.ts";
 import { declarePart } from "./part-files.ts";
 
 const ANDROID_RELEASE = join(BIN, "android-release");
@@ -76,10 +76,11 @@ function standInPlay(root: string, starting: Partial<PlayState> = {}) {
   const file = join(root, "play-state.json");
   const state = (): PlayState => ({ apps: {}, calls: 0, commits: 0, refusesCommit: false, ...(existsSync(file) ? (JSON.parse(readFileSync(file, "utf8")) as Partial<PlayState>) : {}) });
   plant(root, "play-stand-in.mjs", PLAY_STAND_IN);
+  script(join(root, "bin", "node"), `exec ${JSON.stringify(process.execPath)} --import=${JSON.stringify(join(root, "play-stand-in.mjs"))} "$@"\n`);
   writeFileSync(file, JSON.stringify(starting));
   return {
     env: {
-      NODE_OPTIONS: `--import=${join(root, "play-stand-in.mjs")}`,
+      PATH: `${join(root, "bin")}:${process.env.PATH}`,
       PLAY_STATE: file,
       PLAY_SERVICE_ACCOUNT: JSON.stringify({ client_email: "play@example.iam.gserviceaccount.com", private_key: key() }),
     },
