@@ -10,7 +10,7 @@ import { quoted } from "./ticket-shape.ts";
 const STREAM = ["--output-format", "stream-json", "--verbose"];
 const TIMED_OUT = 124;
 const GRACE_SECONDS = "30";
-const RETRY_WAIT_MS = 5_000;
+const RETRY_WAIT_MS = Number(process.env.STAGE_RETRY_WAIT_MS ?? 5_000);
 const ACCOUNT_SECRETS = ["CLAUDE_CODE_OAUTH_TOKEN", "CLAUDE_CODE_OAUTH_TOKEN_2"] as const;
 const OUT_OF_USAGE = /usage limit reached|hit your ([\w-]+ )?limit|limit reached|out of extra usage/i;
 const LOGIN_FAILED = /failed to authenticate|not logged in/i;
