@@ -1,5 +1,5 @@
 {
- "source": "collod873/agent-hooks@fcaa184dff1478082d994d4254af6f4b5ac93175",
+ "source": "collod873/agent-hooks@f02f65b216b28b6f86245e8b6aa2c8099edaa7b3",
  "layer": "typescript",
  "files": {
   "ci.yml": "218ad8922db4b93e9cbe0625719db31bd29e48c6cc19d2ec6f77e6aad66a7d46",
@@ -46,12 +46,12 @@
  "tools": {
   "@eslint/js": "10.0.1",
   "eslint": "10.17.0",
-  "globals": "17.15.0",
-  "knip": "6.56.2",
-  "oxlint": "1.98.0",
+  "globals": "17.15.1",
+  "knip": "6.58.0",
+  "oxlint": "1.99.0",
   "oxlint-tsgolint": "7.1.2000",
   "typescript": "6.0.3",
-  "typescript-eslint": "8.76.0",
+  "typescript-eslint": "8.77.0",
   "typescript-native": "npm:typescript@7.0.2",
   "vitest": "5.1.2"
  }
