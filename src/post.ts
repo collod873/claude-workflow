@@ -287,7 +287,7 @@ const doorHelp = (): string[] => [
   "Before filing, it reads the repo's open issues and stops on a title that may be the same job, listing each for you to read.",
   "add: your new evidence goes onto an open issue as a comment, for a match that is the same job.",
   `${NEW}: files anyway, for a match that is a different job.`,
-  `${REPO}: files on that repo instead of the one this clone's origin names, whatever GH_REPO says.`,
+  `${REPO}: files on that repo instead of the one this clone's origin names, whatever GH_REPO says; outside any git repo, it is required.`,
   `${PAUSED_FLAG}: a build, bug or spec, filed already \`${PAUSED}\`, so nothing starts it until Collin takes \`${PAUSED}\` off.`,
   `${BLOCKED_BY}: a build, bug or spec, once per blocker, any repo, a bare #number meaning the filing's own: links it blocked by each and, while any is open, files it \`${WAITING}\` so it starts only once reconcile sees every one closed.`,
   ...Object.entries(DOOR).map(([kind, { says }]) => `${kind}: ${says}`),

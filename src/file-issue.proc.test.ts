@@ -16,6 +16,7 @@ const UNSTAMPED = "file-issue: CLAUDE_CODE_SESSION_ID is empty, so the filing na
 const USAGE = "file-issue: usage: file-issue idea|look-into|build|bug|spec|owner --title <title> --body-file <path> [--new] [--repo <owner/name>] [--paused] [--blocked-by <[owner/name]#number>]...\n       file-issue add <number> --body-file <path> [--repo <owner/name>]";
 const WAITS = "this repo is not enrolled: a build, bug or spec waits for a session to take it.\n";
 const NOTE_CALL = ["idea", "--title", "What the audit found", "--body-file", "body.md"];
+const SPEC_CALL = ["spec", "--title", "Leads and estimates", "--body-file", "body.md"];
 const BUG_CALL = ["bug", "--title", "check-gate crashes on a contract with no steps", "--body-file", "body.md"];
 
 const linked = (body: string, before = "") => (before === "" ? `${body.trimEnd()}\n\n${PAGE}\n\n` : body.replace(before, `${PAGE}\n\n${before}`));
@@ -282,6 +283,36 @@ describe("bin/file-issue files on the repo it is run in, not the one GH_REPO nam
   });
 });
 
+describe("bin/file-issue --repo files from a folder outside any git repo (#1883)", () => {
+  it("files on the named repo, and add comments on it", () => {
+    const { repo, run } = filing({ gh: RECORDS_REPO, body: wellFormedTicket, cloned: false });
+
+    expect(run(["build", "--title", "A ticket", "--body-file", "body.md", "--repo", "collod873/agent-skills"])).toMatchObject({ status: 0, stdout: `${URL}\n`, stderr: `agent-skills is not enrolled: a build, bug or spec waits for a session to take it.\n${UNSTAMPED}` });
+    expect(run(["add", "412", "--repo", "collod873/agent-skills", "--body-file", "body.md"])).toMatchObject({ status: 0, stdout: `${URL}\n` });
+    expect(ghSaw(repo).at(-1)).toEqual(["issue", "comment", "412", "--body", wellFormedTicket]);
+    expect(reposSaw(repo)).toEqual(["collod873/agent-skills"]);
+  });
+
+  it("prints a refused filing's refusals and names the log that keeps the rest", () => {
+    const { repo, run } = filing({ gh: RECORDS, body: misshapenSpec, cloned: false });
+
+    const { status, stderr } = run([...SPEC_CALL, "--repo", "collod873/agent-skills"]);
+
+    expect(status).toBe(1);
+    expect(stderr).toContain("the body carries no '## Problem Statement'");
+    const log = /nothing filed; log (\/\S+\.log)$/.exec(stderr.trim())?.[1] ?? "";
+    expect(readFileSync(log, "utf8").trim().split("\n").length).toBeGreaterThan(5);
+    expect(ghSaw(repo)).toEqual([]);
+  });
+
+  it("files nothing without --repo and says to pass it, even when GH_REPO names a repo", () => {
+    const { repo, run } = filing({ gh: RECORDS, body: wellFormedTicket, ghRepo: "collod873/Mezzanine", cloned: false });
+
+    expect(run()).toMatchObject({ status: 1, stdout: "", stderr: expect.stringContaining("file-issue: nothing filed; no git repo here names where to file, so pass --repo <owner/name>\n") });
+    expect(ghSaw(repo)).toEqual([]);
+  });
+});
+
 describe("bin/file-issue --help runs no gh, since gh writes its state under HOME on a first run and --help writes nothing (#1581)", () => {
   it("prints its help without calling gh", () => {
     const { repo, run } = filing({ gh: `printf 'called\\n' >>"$PWD/gh-argv"\nexit 0\n`, body: wellFormedTicket });
@@ -311,7 +342,6 @@ describe("bin/file-issue --help runs no gh, since gh writes its state under HOME
 
 const BLOCKERS = `case "$*" in\n  "api repos/collod873/Mezzanine/issues/2419 "*) printf '901 open\\n'; exit 0 ;;\n  "api repos/collod873/claude-workflow/issues/12 "*) printf '902 closed\\n'; exit 0 ;;\n  "api repos/collod873/claude-workflow/issues/13 "*) printf 'gh: Not Found (HTTP 404)\\n' >&2; exit 1 ;;\nesac\n${RECORDS}`;
 const CLAUDE_WORKFLOW = "https://github.com/collod873/claude-workflow.git";
-const SPEC_CALL = ["spec", "--title", "Leads and estimates", "--body-file", "body.md"];
 const blockedBy = (id: string) => ["api", "--method", "POST", "repos/collod873/claude-workflow/issues/700/dependencies/blocked_by", "-F", `issue_id=${id}`];
 
 describe("bin/file-issue spec --blocked-by files a spec that waits in line behind other issues, in any repo (#1675)", () => {
