@@ -7,7 +7,7 @@ import { PAUSED, TICKET } from "./spelled.ts";
 export const SESSION_ID = "ab12cd34";
 export const EARLIER_ID = "ee11ee11";
 
-export function sessionBuilding({ stateBefore = "OPEN", labels = [TICKET], labelsRead = true, stateAfter = "CLOSED", answers = ["working", "done"], checkedOut = true, under = "Claude Projects", earlier = false, deadline, closedAtPoll = answers.length, closedBy = "User", idle, pause }: { stateBefore?: string; labels?: string[]; labelsRead?: boolean; stateAfter?: string; answers?: string[]; checkedOut?: boolean; under?: "Claude Projects" | ".agents"; earlier?: boolean; deadline?: number; closedAtPoll?: number; closedBy?: "User" | "Bot" | "unread"; idle?: number; pause?: number } = {}) {
+export function sessionBuilding({ stateBefore = "OPEN", labels = [TICKET], labelsRead = true, stateAfter = "CLOSED", answers = ["working", "done"], checkedOut = true, under = "Claude Projects", earlier = false, deadline, closedAtPoll = answers.length, closedBy = "User", idle, pause, freeGb = [500], landed = true }: { stateBefore?: string; labels?: string[]; labelsRead?: boolean; stateAfter?: string; answers?: string[]; checkedOut?: boolean; under?: "Claude Projects" | ".agents"; earlier?: boolean; deadline?: number; closedAtPoll?: number; closedBy?: "User" | "Bot" | "unread"; idle?: number; pause?: number; freeGb?: number[]; landed?: boolean } = {}) {
   const root = scratch("session-build-");
   const home = join(root, "home");
   const checkout = join(home, under, "mezz-checkout");
@@ -21,7 +21,7 @@ export function sessionBuilding({ stateBefore = "OPEN", labels = [TICKET], label
     git(dir, "remote", "add", "origin", origin);
   }
   script(join(root, "bin", "gh"), `if [[ $1 == issue && $2 == view && $* == *labels* ]]; then ${labelsRead ? `printf '{"labels":%s,"state":"%s"}\\n' '${JSON.stringify(labels.map((name) => ({ name })))}' "$(cat "${state}")"; exit 0` : "exit 1"}; fi\nif [[ $1 == issue && $2 == view ]]; then cat "${state}"; exit 0; fi\nif [[ $1 == api ]]; then ${closedBy === "unread" ? "exit 1" : `echo ${closedBy}; exit 0`}; fi\nif [[ $1 == issue && $2 == comment ]]; then printf '%s\\n' "$@" >>"${join(root, "comments")}"; exit 0; fi\nexit 1\n`);
-  script(join(root, "bin", "claude-session"), `[[ $1 == new ]] || exit 1\nprintf '%s\\n' "$PWD" >"${join(root, "worktree-from")}"\nmkdir -p "$PWD/.claude/worktrees/$2"\nprintf '%s\\n' "$PWD/.claude/worktrees/$2"\n`);
+  script(join(root, "bin", "claude-session"), `if [[ $1 == rm ]]; then printf '%s\\n' "$PWD" "$2" >"${join(root, "removed")}"; exit ${landed ? 0 : 1}; fi\n[[ $1 == new ]] || exit 1\nprintf '%s\\n' "$PWD" >"${join(root, "worktree-from")}"\nmkdir -p "$PWD/.claude/worktrees/$2"\nprintf '%s\\n' "$PWD/.claude/worktrees/$2"\n`);
   script(
     join(root, "bin", "claude"),
     [
@@ -35,6 +35,7 @@ export function sessionBuilding({ stateBefore = "OPEN", labels = [TICKET], label
   );
   script(join(root, "bin", "wt.exe"), `printf '%s\\n' "$@" >"${join(root, "window")}"\n`);
   script(join(root, "bin", "sleep"), "");
+  script(join(root, "bin", "df"), `free=(${freeGb.join(" ")}); asked=$(cat "${join(root, "asked")}" 2>/dev/null || echo 0); echo $((asked + 1)) >"${join(root, "asked")}"; printf 'Avail\\n %sG\\n' "\${free[asked]:-\${free[-1]}}"\n`);
   return {
     root,
     checkout,
@@ -43,6 +44,7 @@ export function sessionBuilding({ stateBefore = "OPEN", labels = [TICKET], label
     claudeRan: () => existsSync(join(root, "claude-call")),
     worktreeFrom: () => linesIn(join(root, "worktree-from")),
     window: () => linesIn(join(root, "window")),
+    removed: () => linesIn(join(root, "removed")),
     stopped: () => linesIn(join(root, "stopped")),
     comments: () => linesIn(join(root, "comments")),
     polls: () => Number(linesIn(join(root, "polls"))[0]),
@@ -63,6 +65,8 @@ declarePart({
     { label: "with a session from before in its worktree", run: () => sessionBuilding({ earlier: true }).run() },
     { label: "with the session idle but reading working after the issue closed", run: () => sessionBuilding({ answers: ["working", "idle/working"] }).run() },
     { label: "with the session gone from the list", run: () => sessionBuilding({ stateAfter: "OPEN", answers: ["working", "gone"] }).run() },
+    { label: "with the PC out of space", run: () => sessionBuilding({ freeGb: [10] }).run() },
+    { label: "with work main lacks left in its worktree", run: () => sessionBuilding({ landed: false }).run() },
     { label: "with the session working past the deadline", run: () => sessionBuilding({ stateAfter: "OPEN", answers: ["working"], deadline: 0 }).run() },
   ],
 });

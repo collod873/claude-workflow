@@ -34,6 +34,38 @@ describe("bin/session-build builds an issue in a background Claude session in th
     expect(building.stopped()).toEqual([SESSION_ID]);
   });
 
+  it("removes its worktree from the checkout once the issue is closed, so finished builds never pile up on the disk", () => {
+    const building = sessionBuilding();
+
+    expect(building.run().status).toBe(0);
+    expect(building.removed()).toEqual([building.checkout, "build-902"]);
+  });
+
+  it("stays green when the worktree holds work main lacks, and leaves an open issue's worktree alone", () => {
+    const unlanded = sessionBuilding({ landed: false });
+    const open = sessionBuilding({ stateAfter: "OPEN" });
+    open.run();
+
+    expect(unlanded.run().status).toBe(0);
+    expect(open.removed()).toEqual([]);
+  });
+
+  it("waits for space before starting, then builds", () => {
+    const building = sessionBuilding({ freeGb: [10, 10, 200] });
+
+    expect(building.run().status).toBe(0);
+    expect(building.claudeRan()).toBe(true);
+  });
+
+  it("ends red naming the space left, with no session started, when the PC stays nearly full", () => {
+    const building = sessionBuilding({ freeGb: [10] });
+    const built = building.run();
+
+    expect(built.status).toBe(1);
+    expect(built.stderr).toContain("only 10 GB free");
+    expect(building.claudeRan()).toBe(false);
+  });
+
   it("keeps waiting through a status read that fails, so a hiccup mid-build is not taken for its end", () => {
     const building = sessionBuilding({ answers: ["fail", "working", "done"] });
 
