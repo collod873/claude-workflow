@@ -43,18 +43,26 @@ if [[ -z $kind || $kinds != *"|$kind|"* || -z $title || -z $body || ! -f $body |
   exit 2
 fi
 
-top=$(git rev-parse --show-toplevel) || exit 1
-if [[ -z $repo ]] && origin=$(git -C "$top" remote get-url origin 2>/dev/null) && [[ $origin =~ github\.com[:/]([^/]+/[^/]+)$ ]]; then
-  repo=${BASH_REMATCH[1]%.git}
-fi
-[[ -n $repo ]] && export GH_REPO=$repo
-log="$(git rev-parse --path-format=absolute --git-common-dir)/machine-logs/file-issue-$$.log"
-mkdir -p "${log%/*}"
-[[ $log == "$top/"* ]] && shown="${log#"$top/"}" || shown="$log"
-
 out=$(mktemp)
 err=$(mktemp)
 trap 'rm -f "$out" "$err"' EXIT
+
+if top=$(git rev-parse --show-toplevel 2>"$err"); then
+  if [[ -z $repo ]] && origin=$(git -C "$top" remote get-url origin 2>/dev/null) && [[ $origin =~ github\.com[:/]([^/]+/[^/]+)$ ]]; then
+    repo=${BASH_REMATCH[1]%.git}
+  fi
+  log="$(git rev-parse --path-format=absolute --git-common-dir)/machine-logs/file-issue-$$.log"
+  mkdir -p "${log%/*}"
+  shown="${log#"$top/"}"
+elif [[ -n $repo ]]; then
+  log="${TMPDIR:-/tmp}/file-issue-$$.log"
+  shown="$log"
+else
+  cat "$err" >&2
+  printf 'file-issue: nothing filed; no git repo here names where to file, so pass --repo <owner/name>\n' >&2
+  exit 1
+fi
+[[ -n $repo ]] && export GH_REPO=$repo
 
 node "$src/post.ts" "$kind" "$title" "${CLAUDE_CODE_SESSION_ID:-}" "$new" "$paused" "${blocked[@]}" <"$body" >"$out" 2>"$err"
 status=$?
