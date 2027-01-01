@@ -2,7 +2,7 @@
 set -uo pipefail
 
 usage="session-build: usage: GH_REPO=<owner/repo> session-build <issue number>
-Builds the issue in a background Claude session in a worktree of the owner's own checkout under ~/Claude Projects or ~/.agents, as if he typed /tdd there, and opens a terminal window on it. Ends red, naming the session for him to pick up, when the issue is still open after, or when the session still runs at SESSION_BUILD_DEADLINE seconds (default 10800). A session blocked on a prompt gets SESSION_BUILD_PAUSE seconds (default 300) to get past it, as an unanswered permission prompt times out by itself. An issue a bot closed, as the ship closes its held one, leaves the session SESSION_BUILD_IDLE seconds of idling (default 1200) to finish what follows."
+Builds the issue in a background Claude session in a worktree of the owner's own checkout under ~/Claude Projects or ~/.agents, as if he typed /tdd there, and opens a terminal window on it. Ends red, naming the session for him to pick up, when the issue is still open after, or when the session still runs at SESSION_BUILD_DEADLINE seconds (default 10800). A session blocked on a prompt gets SESSION_BUILD_PAUSE seconds (default 300) to get past it, as an unanswered permission prompt times out by itself. An issue a bot closed, as the ship closes its held one, leaves the session SESSION_BUILD_IDLE seconds of idling (default 1200) to finish what follows. Once the issue closes the worktree goes, unless it holds work main lacks. With under SESSION_BUILD_LOWEST_FREE_GB (default 75) free on C: it waits up to an hour for space, then ends red."
 
 if [[ ${1:-} == --help ]]; then
   printf '%s\n' "$usage"
@@ -38,6 +38,16 @@ if [[ -z $checkout ]]; then
   printf 'session-build: no checkout of %s under ~/Claude Projects or ~/.agents, so #%s was not built\n' "$GH_REPO" "$issue" >&2
   exit 1
 fi
+
+lowest_free_gb=${SESSION_BUILD_LOWEST_FREE_GB:-75}
+waits_left=${SESSION_BUILD_SPACE_WAITS:-12}
+while free_gb=$(df --output=avail -BG /mnt/c 2>/dev/null | tr -dc 0-9) && [[ -n $free_gb ]] && ((free_gb < lowest_free_gb)); do
+  if ((waits_left-- == 0)); then
+    printf 'session-build: the PC has only %s GB free and a build needs %s to start, so %s#%s was not built; diskmap cleanups shows what can go\n' "$free_gb" "$lowest_free_gb" "$GH_REPO" "$issue" >&2
+    exit 1
+  fi
+  sleep 300
+done
 
 tree=$(cd "$checkout" && claude-session new "build-$issue") || exit 1
 cd "$tree" || exit 1
@@ -103,4 +113,6 @@ if [[ $(gh issue view "$issue" --json state --jq .state) != CLOSED ]]; then
   printf 'session-build: %s#%s is still open, and its session is %s; claude attach %s picks it up\n' "$GH_REPO" "$issue" "$ended" "$id" >&2
   exit 1
 fi
-[[ $ended == gone ]] || claude stop "$id"
+[[ $ended == gone ]] || claude stop "$id" || exit 1
+cd "$checkout" && claude-session rm "build-$issue" ||
+  printf 'session-build: build-%s stays; the hourly sweep takes it a day after its work is all on main\n' "$issue"
