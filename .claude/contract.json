@@ -21,9 +21,9 @@
       "why": "A string one owner writes and another reads, spelled twice, drifts; it is cheap enough to hold every turn."
     },
     "test": {
-      "run": "VITEST_MAX_WORKERS=14 node_modules/.bin/vitest run --config vitest.config.ts",
+      "run": "VITEST_MAX_WORKERS=$(($(nproc) < 14 ? $(nproc) : 14)) node_modules/.bin/vitest run --config vitest.config.ts",
       "fast": false,
-      "why": "The whole suite, which drives real processes and takes minutes, so it runs in the full check only; fast false keeps the related tests the fast check would find out of the turn end, where one changed file reaches 19 test files and a minute. Fourteen test files run at once, over the PC's usual cap of six, because these tests wait on the bins they launch: the whole suite holds about 2 GB and leaves most cores idle."
+      "why": "The whole suite, which drives real processes and takes minutes, so it runs in the full check only; fast false keeps the related tests the fast check would find out of the turn end, where one changed file reaches 19 test files and a minute. Fourteen test files run at once, over the PC's usual cap of six, because these tests wait on the bins they launch: the whole suite holds about 2 GB and leaves most cores idle. A machine with fewer cores runs one file per core, since fourteen on GitHub's four starve each other past the test timeout (#1886)."
     },
     "prompts": {
       "run": "node src/prompt-bytes.ts",
