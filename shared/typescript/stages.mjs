@@ -359,7 +359,26 @@ async function receiptedRun(handed, stage, digests, run) {
   return clean;
 }
 
-export async function eslintStage(root, files, eslint) {
+async function unchangedFollowers(root, engine, changed, tree, layoutsOver) {
+  const reached = tree.reaching(changed);
+  const readers = tree.listed.filter(
+    (file) =>
+      LINTABLE.test(file) &&
+      !changed.includes(file) &&
+      (reached.has(file) || layoutsOver(file, tree.held).some((layout) => reached.has(layout))),
+  );
+  const follows = await Promise.all(
+    readers.map(async (file) => {
+      const path = join(root, file);
+      if (await engine.isPathIgnored(path)) return false;
+      const { settings } = await engine.calculateConfigForFile(path);
+      return importedReads(markedSettings(settings, "settings", [])) !== undefined;
+    }),
+  );
+  return readers.filter((_, index) => follows[index]);
+}
+
+export async function eslintStage(root, files, eslint, layoutsOver = () => []) {
   const handed = process.env.CHECK_FILE_RECEIPTS;
   const tree = await receiptTree(root);
   const code = await codeKeys({ root, held: tree.held, closureOf: tree.closureOf });
@@ -369,9 +388,11 @@ export async function eslintStage(root, files, eslint) {
     cache = cacheForCode(root, await codeDigestOf(root, code, tree));
     if (handed) {
       const engine = eslint ?? new (await import("eslint")).ESLint({ cwd: root });
-      const candidates = (files.length > 0 ? files : tree.listed).filter((file) =>
-        LINTABLE.test(file),
-      );
+      const due =
+        files.length > 0
+          ? [...files, ...(await unchangedFollowers(root, engine, files, tree, layoutsOver))]
+          : tree.listed;
+      const candidates = due.filter((file) => LINTABLE.test(file));
       digests = await lintDigests(root, engine, candidates, code, tree);
     }
   } finally {

@@ -1,5 +1,5 @@
 {
- "source": "collod873/agent-hooks@f02f65b216b28b6f86245e8b6aa2c8099edaa7b3",
+ "source": "collod873/agent-hooks@9835233029eeb722acdd1aab1de3650004c71f17",
  "layer": "typescript",
  "files": {
   "ci.yml": "218ad8922db4b93e9cbe0625719db31bd29e48c6cc19d2ec6f77e6aad66a7d46",
@@ -8,7 +8,7 @@
   "security/leaks": "4155e803b85ee1720fcaa453aea6ff0049c2f97600d28aefe841538f6855da46",
   "security/tools.py": "3cf205dc74550decbd04f9d35f9ceda812d50bcee14400cc642b1817049e6de0",
   "security/vulns": "e05e318b3af7953e81112bd30fe1980ea7dac40aa52ff486db9c1a073f614cc9",
-  "typescript/closure.mjs": "53bab865fc96eb206a02532a3833c2198a24c1fdda6e65d7456ae7d04e77f992",
+  "typescript/closure.mjs": "4ac2988b84b5e09991756ae9a15f452581090646f546d47a122898d613b360b7",
   "typescript/code-keys.mjs": "cefc5a4f3c2ca56d91c14c8b9059dd1a0f501519ed3ea438a320076579879f67",
   "typescript/files.mjs": "a7b40789d2cd00a5c3d53d2e648d4feee410f75d4977aceccd3ce058466886b6",
   "typescript/index.mjs": "9ff0c92d8fd7c7266d795f07e5841b2a047c0ea7f041aa40b61c936652a71c74",
@@ -32,7 +32,7 @@
   "typescript/run.mjs": "9daf6e131d1ce594e51822efacb00948963e420a5861347c8c18552893c9c108",
   "typescript/setup": "efbc5bf33e8de96614cbe47a3c0ca12dae0077dec59843ed72569af1311c9d09",
   "typescript/setup.mjs": "76e9415c048092f300e63ba982fcc4a1a391f6e6b4ce4c51a685216272abb750",
-  "typescript/stages.mjs": "e696ac8c6783660ba00578775c1829d1d07bf6e737f7f504437c9e1158822f5c",
+  "typescript/stages.mjs": "e1a4d454f6d23ba69e017534a301e21cf65e118206ac8314661ef613e6b5c1e1",
   "typescript/tools.mjs": "ba7875780b018ad99953549be986b6408ed3d687549f83582e2a5d234d5622f6",
   "typescript/tsconfig-guard.mjs": "1bdbc17ddec29c8201310007ece6d12f8d1ed4e8ba7bf5de6ef290740014f63c",
   "typescript/tsconfig.base.json": "cbc394788f18ca8975d4047a94d340e7d74b0c965e948f2c853234acb34e6638",

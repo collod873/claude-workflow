@@ -196,12 +196,25 @@ export function importClosures(root, entries, held) {
     );
   };
   const resolutionsOf = (file) => resolutions.get(file) ?? null;
+  const importersOf = new Map();
+  for (const [file, targets] of edges)
+    for (const target of targets) {
+      if (!importersOf.has(target)) importersOf.set(target, []);
+      importersOf.get(target).push(file);
+    }
+  const reaching = (files) => {
+    const reached = new Set(files);
+    for (const member of reached)
+      for (const importer of importersOf.get(member) ?? []) reached.add(importer);
+    return reached;
+  };
   return {
     closureOf,
     contentOf,
     ambientDigest,
     readsClosureOf,
     packagesImportedBy,
+    reaching,
     resolutionsOf,
   };
 }
