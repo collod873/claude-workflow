@@ -1,7 +1,7 @@
 import { commentOnTicket, commentsRead, followUpBody, gh, ghAs, opened, type Opened, post, readOrStop, unread } from "./post.ts";
 import { type FollowUpLine, followUpLines, quoted } from "./ticket-shape.ts";
 
-const STAGE = "session-build";
+const UNLANDED = new Set(["not_planned", "duplicate"]);
 const ISSUE_REF = /(?:([\w.-]+\/)?([\w.-]+))?(?:\/issues\/|#)(\d+)/g;
 const NO_BUILD_IN = /\bno build in\s+([^:\n]+):/gi;
 const NAMES_NO_REPO = "it names no repo before its colon";
@@ -53,17 +53,17 @@ function unfiled(lines: FollowUpLine[], said: string, ticket: Ticket): Owed[] {
 function fileOne({ repo, asks }: Owed, ticket: Ticket): Outcome {
   const flat = oneLine(asks);
   const title = quoted(flat.replaceAll(/[`*]/g, "").replace(/\.$/, ""));
-  const why = [`https://github.com/${ticket.repo}/issues/${ticket.number} lists this under its Follow-ups for this repo, and the session that built it closed it with no build filed here:`, "", ...asks.split("\n").map((line) => `> ${line}`)];
+  const why = [`https://github.com/${ticket.repo}/issues/${ticket.number} lists this under its Follow-ups for this repo, and it landed with no build filed here:`, "", ...asks.split("\n").map((line) => `> ${line}`)];
   const text = followUpBody(why, [flat, "Where main here already does that, or another issue here holds it, this closes with a comment naming which"]);
   const { refusals, said } = post({ kind: "ticket", title: `${title.slice(0, 1).toUpperCase()}${title.slice(1)}`, text }, ghAs({ ...process.env, GH_REPO: repo }));
   return { repo, asks, url: said, refusals };
 }
 
-function fileUnfiled(number: string, home: string): number {
+function fileUnfiled(stage: string, number: string, home: string): number {
   const read = opened(number, `the follow-ups of #${number} could not be read, so none is checked`, gh);
   if (read === "missing") return unread(`#${number} could not be found, so its follow-ups are not checked`);
   const lines = followUpLines(read.body ?? "");
-  if (read.state_reason !== "completed" || lines.length === 0) return 0;
+  if (UNLANDED.has(read.state_reason ?? "") || lines.length === 0) return 0;
   const ticket = { repo: home, number, written: read.created_at ?? "" };
   const said = commentsRead(number, `the comments of #${number} could not be read, so no follow-up is filed`, gh).join("\n");
   const outcomes = unfiled(lines, said, ticket).map((owed) => fileOne(owed, ticket));
@@ -74,17 +74,21 @@ function fileUnfiled(number: string, home: string): number {
   ];
   if (filed.length + dropped.length === 0) return 0;
   const note = [
-    ...(filed.length > 0 ? ["This closed with follow-ups its session had not filed, so they are filed now:", filed.join("\n")] : []),
+    ...(filed.length > 0 ? ["This landed with follow-ups nobody had filed, so they are filed now:", filed.join("\n")] : []),
     ...(dropped.length > 0 ? ["These follow-ups could not be filed, so file each by hand:", dropped.join("\n")] : []),
   ].join("\n\n");
   const { refusals } = commentOnTicket(number, note, gh);
-  if (dropped.length === 0) console.log(`${STAGE}: filed ${String(filed.length)} follow-ups #${number} closed without`);
-  for (const refusal of refusals) console.error(`${STAGE}: the follow-ups of #${number} are not linked on it: ${refusal}`);
-  if (dropped.length > 0) console.error(`${STAGE}: ${String(dropped.length)} follow-ups of #${number} could not be filed, each named on it with why`);
+  if (dropped.length === 0) console.log(`${stage}: filed ${String(filed.length)} follow-ups #${number} landed without`);
+  for (const refusal of refusals) console.error(`${stage}: the follow-ups of #${number} are not linked on it: ${refusal}`);
+  if (dropped.length > 0) console.error(`${stage}: ${String(dropped.length)} follow-ups of #${number} could not be filed, each named on it with why`);
   return dropped.length + refusals.length > 0 ? 1 : 0;
 }
 
-const [issue] = process.argv.slice(2);
-const { GH_REPO: home } = process.env;
-if (issue === undefined || home === undefined) throw new Error("no issue number in the arguments, or no GH_REPO");
-process.exit(await readOrStop(STAGE, () => fileUnfiled(issue, home)));
+export const unfiledFiled = (stage: string, number: string, home: string) => readOrStop(stage, () => fileUnfiled(stage, number, home));
+
+if (import.meta.main) {
+  const [issue] = process.argv.slice(2);
+  const { GH_REPO: home } = process.env;
+  if (issue === undefined || home === undefined) throw new Error("no issue number in the arguments, or no GH_REPO");
+  process.exit(await unfiledFiled("session-build", issue, home));
+}

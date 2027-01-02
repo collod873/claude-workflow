@@ -2,11 +2,12 @@ import { waitedForAccounts } from "./account-wait.ts";
 import { spawnSync } from "node:child_process";
 import { type AppKey, freshAppToken } from "./app-token.ts";
 import { capped, DIFF_CAP, diffOverCap, LIST_CAP, NO_EM_DASH, TAIL_CAP, tailOf, TICKET_CAP } from "./brief.ts";
-import { calledOwner, type Caller, commentOnTicket, fromHere, fromLine, gh, gitRead, standingOn, stoodDown, machineBin, mark } from "./post.ts";
+import { calledOwner, type Caller, commentOnTicket, fromHere, fromLine, gh, gitRead, MACHINE_REPO, standingOn, stoodDown, machineBin, mark } from "./post.ts";
 import { CHECKING } from "./spelled.ts";
 import { type Answered, approvedOn, filed, type FollowUps, gathered, MOST_FIXES, OWNER_STEPS, ROUTED, ROUTED_REQUIRED, stepsUnfileable } from "./follow-ups.ts";
 import { committed, commitlinted, head, hireIn, stageLoop } from "./stage.ts";
-import { quoted } from "./ticket-shape.ts";
+import { followUpLines, quoted } from "./ticket-shape.ts";
+import { unfiledFiled } from "./unfiled-follow-ups.ts";
 
 const ANSWER = {
   type: "object",
@@ -123,7 +124,7 @@ export async function reviewedAndLanded(ticket: string, { body, alongside, said 
     },
     input,
     stops: ["unchanged"],
-    judged: (spent) => {
+    judged: async (spent) => {
       if (spent.accountsBack !== undefined) return { done: waitedForAccounts(ticket, reviewerCaller(ticket), spent.accountsBack) };
       if (spent.refusal !== undefined) return { done: triedAgainLater(ticket, spent.refusal) };
       if (app !== undefined) freshAppToken(app, gh, `so the review of #${ticket} is not acted on`);
@@ -145,6 +146,7 @@ export async function reviewedAndLanded(ticket: string, { body, alongside, said 
       if ("pr" in landed) {
         const filed = named === undefined ? "" : filedOnceLanded(ticket, named);
         console.log(`review: #${ticket} landed as PR #${landed.pr}${filed}`);
+        if (followUpLines(body).length > 0) await unfiledFiled("review", ticket, process.env.GH_REPO ?? MACHINE_REPO);
         return { done: 0 };
       }
       return { refused: landed.refused, handBack: answer === undefined || unfileable !== undefined ? landed.refused : landRefused(landed.refused), changed };
