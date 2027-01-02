@@ -139,7 +139,8 @@ _Avoid_: fixer, mechanic, fresh eyes
 
 **Session build**:
 With `SESSION_BUILDS` true, `bin/session-build` on `pc-repair` builds a woken ticket or spec
-as a background `/tdd build <issue>` in the owner's checkout. No stage runs.
+as a background `/tdd build <issue>` in the owner's checkout. No stage runs. The
+session files follow-ups, the bin the rest.
 _Avoid_: new runner, terminal mode
 
 **Reviewer**:
@@ -221,8 +222,8 @@ _Avoid_: orchestrator
 
 **Ticket**:
 The unit the machine builds: an issue labelled `ticket` carrying `## Why` in the owner's words,
-`## Done when`, what done looks like in its own repo, each line one the machine runs alone, and
-any `## Follow-ups`, one line per other repo, filed there as a build by whoever lands it. Adding `ticket` to an open issue builds,
+`## Done when`, done in its own repo, each the machine runs alone, and any
+`## Follow-ups`, one per other repo, filed there on landing. Adding `ticket` to an open issue builds,
 reviews and lands it in one run (ADR-0012), as `spec` slices and `research` answers; opening starts
 nothing; taking `ticket` off and back on builds it again.
 A queued build rereads its labels at admit, a session build before its session, and stands down if

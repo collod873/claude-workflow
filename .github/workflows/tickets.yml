@@ -265,7 +265,7 @@ jobs:
           RAN: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
           OWNER: ${{ github.repository_owner }}
         run: |
-          GH_TOKEN=$TOKEN gh issue comment "$ISSUE" --body "@$OWNER the session build of #$ISSUE stopped before it closed the issue: $RAN"
+          GH_TOKEN=$TOKEN gh issue comment "$ISSUE" --body "@$OWNER the session build of #$ISSUE needs you, its log says why: $RAN"
 
   rerun:
     if: ${{ github.event_name == 'workflow_dispatch' && github.event.inputs.rerun }}

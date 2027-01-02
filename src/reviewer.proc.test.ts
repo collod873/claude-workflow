@@ -107,3 +107,27 @@ describe("after bin/land refuses, the PR's approve comment still carries the who
     expect(promised).toEqual(titles);
   });
 });
+
+describe("a ticket the stages land files its ## Follow-ups in the repos they name, where claude-workflow#1873 landed and dropped two (#1888)", () => {
+  const OWES = "## Why\n\n> x\n\n## Done when\n\n- It is shaped.\n\n## Follow-ups\n\n- `collod873/workout-tracker` and `collod873/Mezzanine`: call the shared screenshots step.\n";
+
+  it("files one in each repo and links both on the ticket, once it has landed", () => {
+    const scenario = fixing({ claude: FIXES, body: OWES });
+
+    const result = scenario.run();
+
+    expect(result.status, result.stderr).toBe(0);
+    expect(scenario.landed()).toHaveLength(1);
+    expect(createdIssues(scenario.calls()).map(({ title }) => title)).toEqual(["Call the shared screenshots step", "Call the shared screenshots step"]);
+    expect(scenario.ticketComments().at(-1)).toMatch(/issues\/901: call the shared[\s\S]*issues\/902: call the shared/);
+  });
+
+  it("files none when it does not land", () => {
+    const scenario = fixing({ claude: FIXES, body: OWES, review: { outcome: "stuck", reason: "the machine stops here" } });
+
+    scenario.run();
+
+    expect(scenario.landed()).toEqual([]);
+    expect(createdIssues(scenario.calls())).toEqual([]);
+  });
+});

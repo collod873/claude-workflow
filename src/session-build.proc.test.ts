@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { starts } from "./scenarios.ts";
-import { EARLIER_ID, SESSION_ID, sessionBuilding } from "./session-build.part.ts";
+import { EARLIER_ID, FILED_NUMBER, SESSION_ID, sessionBuilding, THREE_REPOS } from "./session-build.part.ts";
 import { HELD, NOTE, SPEC, TICKET, WAITING } from "./spelled.ts";
 
 describe("bin/session-build builds an issue in a background Claude session in the owner's own checkout, the way he would in a terminal", () => {
@@ -202,5 +202,91 @@ describe("bin/session-build builds an issue in a background Claude session in th
     expect(built.status).toBe(1);
     expect(built.stderr).toContain("the labels of #902 could not be read");
     expect(building.claudeRan()).toBe(false);
+  });
+});
+
+describe("bin/session-build files what a closed ticket's ## Follow-ups still owes another repo (#1888)", () => {
+  const APPS = ["collod873/workout-tracker", "collod873/PW-Zone2", "collod873/Mezzanine"];
+  const LATER = { created_at: "2027-01-01T22:00:00Z", state: "closed" };
+  const EARLIER = { created_at: "2026-12-01T22:00:00Z", state: "closed" };
+  const reposFiled = (building: ReturnType<typeof sessionBuilding>) => building.created().filter((line, at, lines) => lines[at + 1] === "issue" && /^collod873\//.test(line));
+  const withLine = (line: string) => THREE_REPOS.replace(/^- `collod873.*$/m, line);
+
+  it("files a build in each of the three repos one line names, as design-kit#1376 left them, and links each on the ticket", () => {
+    const building = sessionBuilding({ body: THREE_REPOS, said: ["Landed in #1379. The apps get this when they take the new kit."] });
+    const built = building.run();
+
+    expect(built.status).toBe(0);
+    expect(reposFiled(building)).toEqual(APPS);
+    expect(building.created()).toContain("> take the new kit.");
+    expect(building.created().join("\n")).toContain("https://github.com/collod873/Mezzanine/issues/902");
+    for (const app of APPS) expect(building.comments().join("\n")).toContain(`https://github.com/${app}/issues/${FILED_NUMBER}`);
+  });
+
+  it("files only the one the session left out, past the builds it linked and the repo it says needs none", () => {
+    const building = sessionBuilding({
+      body: THREE_REPOS,
+      said: ["Landed.\n\nFollow-ups: https://github.com/collod873/workout-tracker/issues/1239\nNo build in collod873/PW-Zone2: its kit is already newer."],
+      issues: { "collod873/workout-tracker#1239": LATER },
+    });
+
+    expect(building.run().status).toBe(0);
+    expect(reposFiled(building)).toEqual(["collod873/Mezzanine"]);
+  });
+
+  it.each([
+    ["a pull request", { ...LATER, pull_request: {} }],
+    ["an issue closed before the ticket was written", EARLIER],
+  ])("takes no link to %s for a filed build", (_, issue) => {
+    const building = sessionBuilding({ body: withLine("- Mezzanine: take the new kit."), said: ["As collod873/Mezzanine#3000 did."], issues: { "collod873/Mezzanine#3000": issue } });
+
+    expect(building.run().status).toBe(0);
+    expect(reposFiled(building)).toEqual(["collod873/Mezzanine"]);
+  });
+
+  it("files both lines of a repo when the session linked one build for the two", () => {
+    const building = sessionBuilding({ body: withLine("- PW-Zone2: take the new kit.\n- PW-Zone2: drop the old tab bar."), said: ["collod873/PW-Zone2#957"], issues: { "collod873/PW-Zone2#957": LATER } });
+
+    expect(building.run().status).toBe(0);
+    expect(building.created()).toEqual(expect.arrayContaining(["> take the new kit.", "> drop the old tab bar."]));
+  });
+
+  it("keeps every step nested under a repo's line", () => {
+    const building = sessionBuilding({ body: withLine("- **Mezzanine:**\n  - expose the endpoint;\n  - drop its own swipe.") });
+
+    expect(building.run().status).toBe(0);
+    expect(reposFiled(building)).toEqual(["collod873/Mezzanine"]);
+    expect(building.created()).toEqual(expect.arrayContaining(["> - expose the endpoint;", "> - drop its own swipe."]));
+  });
+
+  it.each([
+    ["no ## Follow-ups", { body: "## Why\n\n> x\n" }],
+    ["a line saying a repo owes none", { body: withLine("- design-kit: none. The fault is filed as collod873/design-kit#1127.") }],
+    ["a ticket closed without landing", { body: THREE_REPOS, closedAs: "not_planned" }],
+  ])("files and says nothing for %s", (_, shape) => {
+    const building = sessionBuilding(shape);
+
+    expect(building.run().status).toBe(0);
+    expect(building.created()).toEqual([]);
+    expect(building.comments()).toEqual([]);
+  });
+
+  it("ends red naming each line it could not file, with the rest filed and the session still cleaned up", () => {
+    const building = sessionBuilding({ body: `${THREE_REPOS}- Every app: ship it.\n`, unfileable: ["collod873/PW-Zone2"] });
+    const built = building.run();
+
+    expect(built.status).toBe(1);
+    expect(reposFiled(building)).toEqual(["collod873/workout-tracker", "collod873/Mezzanine"]);
+    expect(built.stderr).toContain("2 follow-ups of #902 could not be filed");
+    expect(building.comments().join("\n")).toContain("- collod873/PW-Zone2: take the new kit.");
+    expect(building.comments().join("\n")).toContain("Every app: ship it.");
+    expect(building.stopped()).toEqual([SESSION_ID]);
+  });
+
+  it("checks a ticket closed by a session still running at its deadline", () => {
+    const building = sessionBuilding({ body: THREE_REPOS, answers: ["working"], deadline: 0 });
+
+    expect(building.run().status).toBe(1);
+    expect(reposFiled(building)).toEqual(APPS);
   });
 });

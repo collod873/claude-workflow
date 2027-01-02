@@ -370,6 +370,9 @@ export function commentsRead(number: string, line: string, gh: Gh): string[] {
 export interface Opened {
   number?: number;
   state?: string;
+  state_reason?: string | null;
+  created_at?: string;
+  pull_request?: object;
   user?: { login?: string };
   labels?: { name?: string }[];
   body?: string | null;
