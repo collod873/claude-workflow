@@ -22,11 +22,15 @@ const IMPLEMENTATION_DECISIONS = heading(NAMED.decisions);
 const TESTING_DECISIONS = heading(NAMED.testing);
 const OUT_OF_SCOPE = heading(NAMED.outOfScope);
 const FURTHER_NOTES = heading(NAMED.furtherNotes);
+const FOLLOW_UPS = heading(NAMED.followUps);
 const EARLIER_CLOSING = heading(NAMED.earlierClosing);
 export const NEXT_HEADING = /^##[ \t]/m;
 const ITEM = /^[ \t]*-[ \t]*\[[ xX]\][ \t]*/;
 const OWNER_WORDS = /"[^"\n]{4,}"|^>[ \t]*\S/m;
 const NUMBERED_ITEM = /^[ \t]*\d+[.)][ \t]/m;
+const BULLET = /^(?:[-*+]|\d+[.)])[ \t]+(?:\[[ xX]\][ \t]+)?/;
+const REPO_NAMED = /^(?:[\w.-]+\/)?[\w.-]+$/;
+const OWES_NONE = /^none[ \t]*(?:[.,;:(]|$)/i;
 const QUOTE = 80;
 
 export const DONE_SENTENCES = "what is true once it is done";
@@ -38,7 +42,7 @@ export const WHY_SHAPE = [
 export const BUILD_SHAPE = [
   `a decision Collin has made. Adds ## ${NAMED.doneWhen}: what we decided to do, said as ${DONE_SENTENCES}, ${MACHINE_RUNS}.`,
   `Its ${NAMED.doneWhen} names only work its own repo does; what another repo shows as proof may stay.`,
-  `What another repo must do once the build lands goes under ## ${NAMED.followUps}, one line per repo, and whoever lands the build files each one there as a build.`,
+  `What another repo must do once the build lands goes under ## ${NAMED.followUps}, one line per repo, as 'owner/repo: what it must do', and whoever lands the build files each one there as a build.`,
   "In an enrolled repo a build starts the moment it is filed, so a question still open makes it an idea or a look-into.",
   "One that needs another issue closed first, in any repo, names each blocker with --blocked-by at filing, so it is filed waiting and builds once every blocker closes; linked after filing, it may already have started.",
 ].join(" ");
@@ -73,6 +77,30 @@ function itemsUnder(body: string, heading: RegExp): string[] {
     else if (items.length > 0 && line.trim() !== "") items[items.length - 1] += ` ${line.trim()}`;
   }
   return items;
+}
+
+export interface FollowUpLine {
+  repos: string[];
+  asks: string;
+}
+
+function followUpLine(line: string): FollowUpLine {
+  const [, head = "", rest = ""] = /^([^:]*):([\s\S]*)$/.exec(line) ?? [];
+  const repos = head
+    .replaceAll(/[*`]/g, "")
+    .split(/,\s*(?:and\s+)?|\s+and\s+/)
+    .map((name) => name.trim());
+  return repos.every((name) => REPO_NAMED.test(name)) ? { repos, asks: rest.replace(/^\*\*/, "").trim() } : { repos: [], asks: line };
+}
+
+export function followUpLines(body: string): FollowUpLine[] {
+  const lines: string[] = [];
+  for (const line of section(body.replaceAll(/\r\n?/g, "\n"), FOLLOW_UPS).split("\n")) {
+    if (line.trim() === "") continue;
+    if (BULLET.test(line) || lines.length === 0) lines.push(line.replace(BULLET, "").trim());
+    else lines[lines.length - 1] += `\n${line.trim()}`;
+  }
+  return lines.map(followUpLine).filter(({ asks }) => !OWES_NONE.test(asks));
 }
 
 export const why = (body: string): string => section(body.replaceAll(/\r\n?/g, "\n"), WHY).trim();

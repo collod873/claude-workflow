@@ -2,7 +2,7 @@
 set -uo pipefail
 
 usage="session-build: usage: GH_REPO=<owner/repo> session-build <issue number>
-Builds the issue in a background Claude session in a worktree of the owner's own checkout under ~/Claude Projects or ~/.agents, as if he typed /tdd there, and opens a terminal window on it. Ends red, naming the session for him to pick up, when the issue is still open after, or when the session still runs at SESSION_BUILD_DEADLINE seconds (default 10800). A session blocked on a prompt gets SESSION_BUILD_PAUSE seconds (default 300) to get past it, as an unanswered permission prompt times out by itself. An issue a bot closed, as the ship closes its held one, leaves the session SESSION_BUILD_IDLE seconds of idling (default 1200) to finish what follows. Once the issue closes the worktree goes, unless it holds work main lacks. With under SESSION_BUILD_LOWEST_FREE_GB (default 75) free on C: it waits up to an hour for space, then ends red."
+Builds the issue in a background Claude session in a worktree of the owner's own checkout under ~/Claude Projects or ~/.agents, as if he typed /tdd there, and opens a terminal window on it. Ends red, naming the session for him to pick up, when the issue is still open after, or when the session still runs at SESSION_BUILD_DEADLINE seconds (default 10800). A session blocked on a prompt gets SESSION_BUILD_PAUSE seconds (default 300) to get past it, as an unanswered permission prompt times out by itself. An issue a bot closed, as the ship closes its held one, leaves the session SESSION_BUILD_IDLE seconds of idling (default 1200) to finish what follows. Once the issue closes, a line of its ## Follow-ups with no build linked on it is filed as one in each repo it names and linked there, red if one could not be, and the worktree goes, unless it holds work main lacks. With under SESSION_BUILD_LOWEST_FREE_GB (default 75) free on C: it waits up to an hour for space, then ends red."
 
 if [[ ${1:-} == --help ]]; then
   printf '%s\n' "$usage"
@@ -59,7 +59,7 @@ if [[ -n $earlier ]]; then
 fi
 
 started=$(env -i HOME="$HOME" USER="$USER" LOGNAME="${LOGNAME:-$USER}" SHELL="${SHELL:-/bin/bash}" LANG="${LANG:-C.UTF-8}" PATH="$PATH" \
-  claude --bg -n "$GH_REPO#$issue" --model opus --effort medium --permission-mode bypassPermissions "/tdd build $url. Nobody is watching this session: decide anything the issue leaves open as a senior engineer and name your pick. Once it is built, land it the way this repo's CLAUDE.md says, then close $url with a comment saying what landed and what you picked, unless its Done when says what closes it.")
+  claude --bg -n "$GH_REPO#$issue" --model opus --effort medium --permission-mode bypassPermissions "/tdd build $url. Nobody is watching this session: decide anything the issue leaves open as a senior engineer and name your pick. Once it is built, land it the way this repo's CLAUDE.md says, then close $url with a comment saying what landed and what you picked, unless its Done when says what closes it. If $url has a ## Follow-ups, keep closing words out of your commits and pull request, and once it is landed but before you close it, file each line as a build in every repo it names, with file-issue build --repo and $url in its Why; the closing comment links each one, or says 'No build in owner/repo: why' for a repo with nothing left to do.")
 id=$(sed -n 's/^backgrounded · \([0-9a-f]*\) ·.*/\1/p' <<<"$started")
 if [[ -z $id ]]; then
   printf 'session-build: the background session for %s#%s did not start:\n%s\n' "$GH_REPO" "$issue" "$started" >&2
@@ -101,6 +101,7 @@ while :; do
     fi
   fi
   if ((SECONDS >= deadline)); then
+    [[ $(gh issue view "$issue" --json state --jq .state) != CLOSED ]] || node "$src/unfiled-follow-ups.ts" "$issue"
     gave_up="session-build: $GH_REPO#$issue is still being built after $((deadline_seconds / 60)) minutes, so its runner is freed; claude attach $id picks the session up"
     gh issue comment "$issue" --body "$gave_up"
     printf '%s\n' "$gave_up" >&2
@@ -113,6 +114,9 @@ if [[ $(gh issue view "$issue" --json state --jq .state) != CLOSED ]]; then
   printf 'session-build: %s#%s is still open, and its session is %s; claude attach %s picks it up\n' "$GH_REPO" "$issue" "$ended" "$id" >&2
   exit 1
 fi
+node "$src/unfiled-follow-ups.ts" "$issue"
+follow_ups=$?
 [[ $ended == gone ]] || claude stop "$id" || exit 1
 cd "$checkout" && claude-session rm "build-$issue" ||
   printf 'session-build: build-%s stays; the hourly sweep takes it a day after its work is all on main\n' "$issue"
+exit "$follow_ups"
